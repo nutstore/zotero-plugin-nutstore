@@ -7,6 +7,9 @@ import { clearSavedCredentials, launchOAuthUrl } from '../utils/sso'
 import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
 import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
 
+const ssoLoginCooldownMs = 2_000
+let nextSsoLoginAt = 0
+
 export function registerPrefs() {
   Zotero.PreferencePanes.register({
     pluginID: addon.data.config.addonID,
@@ -74,8 +77,13 @@ function bindPrefEvents() {
 
   window.document.querySelector(
     `#${config.addonRef}-sso-login`,
-  )?.addEventListener('command', async () => {
-    launchOAuthUrl()
+  )?.addEventListener('command', () => {
+    const now = Date.now()
+    if (now < nextSsoLoginAt)
+      return
+
+    nextSsoLoginAt = now + ssoLoginCooldownMs
+    void launchOAuthUrl()
   })
 
   window.document.querySelector(
