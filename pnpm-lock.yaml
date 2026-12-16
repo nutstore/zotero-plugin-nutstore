@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@nutstore/sso-js':
-        specifier: ^0.0.8
-        version: 0.0.8
+        specifier: 0.1.0
+        version: 0.1.0
       '@nutstore/sso-wasm':
         specifier: ^0.0.2
         version: 0.0.2
@@ -452,8 +452,8 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@nutstore/sso-js@0.0.8':
-    resolution: {integrity: sha512-jGs2OqHvYM0ChbJRyQItlN+WSgav3N4kaTntctOw9Dh/ok9+2PFuejy0nbwaDQgDlnt9jvjm6JeyGwzrgzUG4Q==, tarball: https://npm.pkg.github.com/download/@nutstore/sso-js/0.0.8/2230384dc1b22f51a24ce4dc25176b8cb6a53ded}
+  '@nutstore/sso-js@0.1.0':
+    resolution: {integrity: sha512-k9py7/Z3/bQjvU+rgMALWvGnQSGHqnU+QLLBE76KQUjZAj842cHIWmiDmOPEFI9NcX+dOXiw5iNoxe7SWg2OsQ==, tarball: https://npm.pkg.github.com/download/@nutstore/sso-js/0.1.0/075dc83febff4b68edd174a1efe1ddb4d9ec3a46}
 
   '@nutstore/sso-wasm@0.0.2':
     resolution: {integrity: sha512-+R0TONta7cCnz0RaIecyTpgPtaTj3KWP4G4CECambrR/7KvoFyvgd23XYE4zsEHUVX3/Vcv4rYHwmCCHSyfIfw==, tarball: https://npm.pkg.github.com/download/@nutstore/sso-wasm/0.0.2/aa17b3d3d2f42a37bb75f1c1c8152b42615d580e}
@@ -2975,7 +2975,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.19.1
 
-  '@nutstore/sso-js@0.0.8': {}
+  '@nutstore/sso-js@0.1.0': {}
 
   '@nutstore/sso-wasm@0.0.2': {}
 
