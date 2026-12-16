@@ -1,13 +1,15 @@
+import type { SavedSsoCredentials } from '../utils/sso-credentials'
 import { config } from '../../package.json'
 import { getElementById, hideElement, setElementVisibility, showElement } from '../utils/dom'
-import { clearStoragePasswordInputValue, getNutstoreWebdavUrl, isNutstoreWebdav, reInitZoteroSync } from '../utils/nutstore'
+import { clearStoragePasswordInputValue, getNutstoreWebdavUrl, hasNutstoreWebdavConfiguration, isNutstoreWebdav, reInitZoteroSync } from '../utils/nutstore'
 import { getPref, getPrefWin, setPref } from '../utils/prefs'
-import { findSavedCredentials } from '../utils/sso'
+import { cancelPkceLogin, clearSavedCredentials, findSavedCredentials } from '../utils/sso'
 import { getWebdavPassword, prepareWebdavConfigurationChange, setWebdavPassword } from '../utils/zotero-compat'
 
 export { registerNutstoreSSOProtocol, unregisterNutstoreSSOProtocol } from './protocol'
 
 let ssoLoginFailed = false
+let ssoLogoutInProgress = false
 
 export function setNutstoreSSOLoginFailed(failed: boolean) {
   ssoLoginFailed = failed
@@ -74,15 +76,17 @@ async function updateForceButtonEnabled() {
   }
 }
 
+function setForceFixButtonDisabled(prefWin: Window, disabled: boolean) {
+  const forceButton = getElementById(`${config.addonRef}-force-fix-nutstore-webdav-button`, prefWin)
+  forceButton?.setAttribute('disabled', String(disabled))
+}
+
 function toggleForceFixNutstoreWebdavButton(status: 'enabled' | 'disabled') {
   const prefWin = getPrefWin()
   if (!prefWin)
     return
-  const forceButton = getElementById(`${config.addonRef}-force-fix-nutstore-webdav-button`, prefWin)
-  if (!forceButton)
-    return;
-  (forceButton as HTMLButtonElement).setAttribute('disabled', status === 'disabled' ? 'true' : 'false')
 
+  setForceFixButtonDisabled(prefWin, ssoLogoutInProgress || status === 'disabled')
   if (status === 'disabled') {
     hideElement(`${config.addonRef}-current-nutstore-webdav-error-container`, prefWin)
     showElement(`${config.addonRef}-current-nutstore-webdav-success-container`, prefWin)
@@ -93,24 +97,80 @@ function toggleForceFixNutstoreWebdavButton(status: 'enabled' | 'disabled') {
   }
 }
 
-export async function clearNutstoreWebdavPerfs() {
-  const forceSet = getPref('nutstore-webdav-force-set')
-  if (!forceSet)
+export async function logoutNutstoreSSO(): Promise<boolean> {
+  if (ssoLogoutInProgress)
+    return true
+
+  ssoLogoutInProgress = true
+  try {
+    const prefWin = getPrefWin()
+    if (prefWin)
+      setForceFixButtonDisabled(prefWin, true)
+
+    return await clearNutstoreSSOSession()
+  }
+  finally {
+    ssoLogoutInProgress = false
+    void updateForceButtonEnabled()
+  }
+}
+
+async function clearNutstoreSSOSession(): Promise<boolean> {
+  cancelPkceLogin()
+  let credentials: SavedSsoCredentials | undefined
+  try {
+    credentials = await findSavedCredentials()
+  }
+  catch {
+    ztoolkit.log('[Nutstore SSO] could not read saved credentials during logout')
+  }
+  finally {
+    clearSavedCredentials()
+  }
+
+  try {
+    if (!getPref('nutstore-webdav-force-set') || !hasNutstoreWebdavConfiguration())
+      return true
+
+    if (!credentials)
+      return false
+
+    await clearNutstoreWebdavPerfs(credentials)
+    return true
+  }
+  catch {
+    ztoolkit.log('[Nutstore SSO] could not clear WebDAV configuration')
+    return false
+  }
+}
+
+async function clearNutstoreWebdavPerfs({ username, password }: SavedSsoCredentials) {
+  const matchesAccount = () => Zotero.Prefs.get('sync.storage.username') === username && hasNutstoreWebdavConfiguration()
+  if (!matchesAccount())
     return
 
-  if (!isNutstoreWebdav())
+  const currentPassword = await getWebdavPassword()
+  if (currentPassword !== password || !matchesAccount())
     return
+
+  await setWebdavPassword('')
+  const remainingPassword = await getWebdavPassword()
+  if (!matchesAccount())
+    return
+  if (remainingPassword)
+    throw new Error('WebDAV password is still saved after logout')
 
   prepareWebdavConfigurationChange()
-
   Zotero.Prefs.set('sync.storage.username', '')
   Zotero.Prefs.set('sync.storage.url', '')
-  await setWebdavPassword('')
 
   clearStoragePasswordInputValue()
 }
 
 export async function forceSetNutstoreWebdavPerfs() {
+  if (ssoLogoutInProgress)
+    return
+
   const credentials = await findSavedCredentials()
   if (!credentials)
     return

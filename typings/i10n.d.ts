@@ -16,6 +16,7 @@ export type FluentMessageId =
   | 'enhanced-webdav-server-verify-success-title'
   | 'nutstore-sso-token-not-found'
   | 'nutstore-webdav'
+  | 'nutstore-webdav-logout-cleanup-unconfirmed'
   | 'pref-current-nutstore-webdav-error'
   | 'pref-current-nutstore-webdav-success'
   | 'pref-disabled-storage-warning'

@@ -1,7 +1,8 @@
-import { clearSsoCredentials, readSsoCredentials, saveSsoCredentials } from './sso-credentials'
-import { cancelPkceLogin, completePkceLogin, ssoEndpoint } from './sso-pkce'
+import { readSsoCredentials, saveSsoCredentials } from './sso-credentials'
+import { completePkceLogin, ssoEndpoint } from './sso-pkce'
 
-export { launchOAuthUrl } from './sso-pkce'
+export { clearSsoCredentials as clearSavedCredentials } from './sso-credentials'
+export { cancelPkceLogin, launchOAuthUrl } from './sso-pkce'
 
 export function completeOAuth(uri: string) {
   return completePkceLogin(uri, ({ username, access_token }, isCurrent) => {
@@ -11,9 +12,4 @@ export function completeOAuth(uri: string) {
 
 export function findSavedCredentials() {
   return readSsoCredentials(ssoEndpoint)
-}
-
-export function clearSavedCredentials() {
-  cancelPkceLogin()
-  return clearSsoCredentials(ssoEndpoint)
 }

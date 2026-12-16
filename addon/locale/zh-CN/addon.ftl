@@ -1,6 +1,7 @@
 prefs-title = 坚果云
 nutstore-sso-token-not-found = 未找到坚果云账户信息
 nutstore-webdav = 坚果云 webdav
+nutstore-webdav-logout-cleanup-unconfirmed = 已退出坚果云账户，但未能确认 Zotero 的 WebDAV 配置已清理。请在 Zotero 的同步设置中检查并手动清除坚果云 WebDAV 配置。
 auto-write-nutstore-webdav-text = 是否自动写入坚果云 webdav 配置
 auto-write-nutstore-webdav-text-button0 = 写入
 auto-write-nutstore-webdav-text-button1 = 取消

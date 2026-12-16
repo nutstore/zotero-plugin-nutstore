@@ -3,9 +3,9 @@ import { config } from '../../package.json'
 import { getEnhancedConfig } from '../utils/enhanced-config'
 import { getString } from '../utils/locale'
 import { getPrefWin, setPref } from '../utils/prefs'
-import { clearSavedCredentials, launchOAuthUrl } from '../utils/sso'
+import { launchOAuthUrl } from '../utils/sso'
 import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
-import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, setNutstoreSSOLoginFailed, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { forceSetNutstoreWebdavPerfs, logoutNutstoreSSO, setNutstoreSSOLoginFailed, updateNutstoreSSOPerfs } from './nutstore-sso'
 
 const ssoLoginCooldownMs = 2_000
 let nextSsoLoginAt = 0
@@ -90,9 +90,10 @@ function bindPrefEvents() {
   window.document.querySelector(
     `#${config.addonRef}-sso-logout`,
   )?.addEventListener('command', async () => {
-    if (await clearSavedCredentials())
-      await clearNutstoreWebdavPerfs()
+    const cleanupConfirmed = await logoutNutstoreSSO()
     await updateNutstoreSSOPerfs()
+    if (!cleanupConfirmed)
+      Zotero.alert(window, getString('nutstore-webdav'), getString('nutstore-webdav-logout-cleanup-unconfirmed'))
   })
 
   window.document.querySelector(

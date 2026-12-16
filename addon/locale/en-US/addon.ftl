@@ -1,6 +1,7 @@
 prefs-title = Nutstore
 nutstore-sso-token-not-found = Nutstore SSO token not found
 nutstore-webdav = Nutstore WebDAV
+nutstore-webdav-logout-cleanup-unconfirmed = Signed out of Nutstore. Could not confirm that Zotero's WebDAV settings were cleared. Please check and remove the Nutstore WebDAV settings manually in Zotero's Sync settings.
 auto-write-nutstore-webdav-text = Is the automatic writing of Nutstore WebDAV configuration enabled?
 auto-write-nutstore-webdav-text-button0 = Write
 auto-write-nutstore-webdav-text-button1 = Cancel
