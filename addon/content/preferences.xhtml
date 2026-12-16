@@ -48,9 +48,15 @@
            class="py-1 px-2 rounded-full bg-primary ">
         </p>
       </hbox>
-      <hbox align="center">
+      <hbox align="center"
+            class="flex gap-1 items-center">
         <button id="__addonRef__-sso-login"
                 data-l10n-id="pref-sso-login-button"></button>
+        <html:span id="__addonRef__-sso-login-failed"
+                   class="hidden"
+                   hidden="true"
+                   role="status"
+                   data-l10n-id="pref-sso-login-failed"></html:span>
       </hbox>
     </groupbox>
     <groupbox id="__addonRef__-sso-authorized-container">

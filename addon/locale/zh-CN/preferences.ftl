@@ -2,6 +2,7 @@ pref-title = 坚果云
 pref-sso-title = 账户信息
 pref-sso-login-button =
     .label = 点击登录
+pref-sso-login-failed = 坚果云登录未完成，请重新登录。
 pref-sso-logout-button =
     .label = 退出账户
 pref-sso-unauthorized-warning = 💡 请先登录坚果云后进行同步。

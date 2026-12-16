@@ -2,10 +2,13 @@ import { updateNutstorePerfs } from '.'
 import { config } from '../../package.json'
 import { getEnhancedConfig } from '../utils/enhanced-config'
 import { getString } from '../utils/locale'
-import { clearPref, getPrefWin, setPref } from '../utils/prefs'
+import { getPrefWin, setPref } from '../utils/prefs'
 import { launchOAuthUrl } from '../utils/sso'
 import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
-import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { forceSetNutstoreWebdavPerfs, logoutNutstoreSSO, setNutstoreSSOLoginFailed, updateNutstoreSSOPerfs } from './nutstore-sso'
+
+const ssoLoginCooldownMs = 2_000
+let nextSsoLoginAt = 0
 
 export function registerPrefs() {
   Zotero.PreferencePanes.register({
@@ -74,17 +77,23 @@ function bindPrefEvents() {
 
   window.document.querySelector(
     `#${config.addonRef}-sso-login`,
-  )?.addEventListener('command', async () => {
-    launchOAuthUrl()
+  )?.addEventListener('command', () => {
+    const now = Date.now()
+    if (now < nextSsoLoginAt)
+      return
+
+    nextSsoLoginAt = now + ssoLoginCooldownMs
+    setNutstoreSSOLoginFailed(false)
+    void launchOAuthUrl()
   })
 
   window.document.querySelector(
     `#${config.addonRef}-sso-logout`,
-  )?.addEventListener('command', () => {
-    clearNutstoreWebdavPerfs()
-
-    clearPref('nutstore-sso-token')
-    updateNutstoreSSOPerfs()
+  )?.addEventListener('command', async () => {
+    const cleanupConfirmed = await logoutNutstoreSSO()
+    await updateNutstoreSSOPerfs()
+    if (!cleanupConfirmed)
+      Zotero.alert(window, getString('nutstore-webdav'), getString('nutstore-webdav-logout-cleanup-unconfirmed'))
   })
 
   window.document.querySelector(
