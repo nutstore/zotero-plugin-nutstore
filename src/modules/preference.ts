@@ -5,7 +5,7 @@ import { getString } from '../utils/locale'
 import { getPrefWin, setPref } from '../utils/prefs'
 import { clearSavedCredentials, launchOAuthUrl } from '../utils/sso'
 import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
-import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, setNutstoreSSOLoginFailed, updateNutstoreSSOPerfs } from './nutstore-sso'
 
 const ssoLoginCooldownMs = 2_000
 let nextSsoLoginAt = 0
@@ -83,6 +83,7 @@ function bindPrefEvents() {
       return
 
     nextSsoLoginAt = now + ssoLoginCooldownMs
+    setNutstoreSSOLoginFailed(false)
     void launchOAuthUrl()
   })
 

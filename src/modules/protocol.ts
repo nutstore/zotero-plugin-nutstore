@@ -2,7 +2,7 @@ import type { ProtocolExtension } from '../utils/protocol'
 import { getString } from '../utils/locale'
 import { registerCustomProtocolPath, unregisterCustomProtocolPath } from '../utils/protocol'
 import { completeOAuth } from '../utils/sso'
-import { forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { forceSetNutstoreWebdavPerfs, setNutstoreSSOLoginFailed, updateNutstoreSSOPerfs } from './nutstore-sso'
 
 class SSOProtocol implements ProtocolExtension {
   noContent = true
@@ -39,7 +39,12 @@ export function unregisterNutstoreSSOProtocol() {
 }
 
 async function onNutstoreSSOProtocolCall(uri: string) {
-  if (await completeOAuth(uri)) {
+  const result = await completeOAuth(uri)
+  if (result === 'failed') {
+    setNutstoreSSOLoginFailed(true)
+  }
+  else if (result === 'completed') {
+    setNutstoreSSOLoginFailed(false)
     updateNutstoreSSOPerfs()
 
     const confirm = Zotero.Prompt.confirm({

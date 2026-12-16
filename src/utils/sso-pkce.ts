@@ -4,6 +4,10 @@ import { createAuthSession, DEFAULT_SSO_ENDPOINT, exchangeAuthToken, extractCall
 export const ssoEndpoint = DEFAULT_SSO_ENDPOINT
 
 type SaveCredentials = (credentials: WebDavCredentials, isCurrent: () => boolean) => Promise<boolean>
+type PkceLoginResult = 'completed' | 'failed' | 'ignored'
+
+class RejectedAuthTokenError extends Error {}
+
 let pendingLogin: ReturnType<typeof createAuthSession> | undefined
 let callbackQueue = Promise.resolve()
 
@@ -24,6 +28,9 @@ const fetchExchange: typeof fetch = async (url, init) => {
     successCodes: false as const,
   }
   const xhr = await Zotero.HTTP.request('POST', url, options)
+  // Without a session identifier, an authorization rejection may be a stale callback.
+  if (xhr.status === 400 || xhr.status === 401 || xhr.status === 403)
+    throw new RejectedAuthTokenError()
   if (xhr.status < 200)
     throw new Error('SSO exchange did not return an HTTP response')
 
@@ -47,35 +54,38 @@ export async function launchOAuthUrl() {
   }
 }
 
-export async function completePkceLogin(uri: string, saveCredentials: SaveCredentials) {
+export async function completePkceLogin(uri: string, saveCredentials: SaveCredentials): Promise<PkceLoginResult> {
   const token = extractCallbackToken(uri)
   const login = pendingLogin
   if (!token || !login)
-    return false
+    return 'ignored'
 
   const result = callbackQueue.then(() => exchangeCallback(login, token, saveCredentials))
   callbackQueue = result.then(() => undefined, () => undefined)
   return result
 }
 
-async function exchangeCallback(login: NonNullable<typeof pendingLogin>, token: string, saveCredentials: SaveCredentials) {
+async function exchangeCallback(login: NonNullable<typeof pendingLogin>, token: string, saveCredentials: SaveCredentials): Promise<PkceLoginResult> {
   const isCurrent = () => pendingLogin === login
   if (!isCurrent())
-    return false
+    return 'ignored'
 
   let exchangeAccepted = false
   try {
     const { verifier } = await login
     if (!isCurrent())
-      return false
+      return 'ignored'
 
     const credentials = await exchangeAuthToken({ token, verifier, endpoint: ssoEndpoint, fetcher: fetchExchange })
     exchangeAccepted = true
-    return isCurrent() && await saveCredentials(credentials, isCurrent)
+    return isCurrent() && await saveCredentials(credentials, isCurrent) ? 'completed' : 'ignored'
   }
-  catch {
+  catch (error) {
+    if (!isCurrent() || error instanceof RejectedAuthTokenError)
+      return 'ignored'
+
     ztoolkit.log('[Nutstore SSO] could not complete login')
-    return false
+    return 'failed'
   }
   finally {
     // An older callback can fail against the current verifier. Keep it for the matching callback.

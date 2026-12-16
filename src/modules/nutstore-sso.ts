@@ -1,5 +1,5 @@
 import { config } from '../../package.json'
-import { getElementById, hideElement, showElement } from '../utils/dom'
+import { getElementById, hideElement, setElementVisibility, showElement } from '../utils/dom'
 import { clearStoragePasswordInputValue, getNutstoreWebdavUrl, isNutstoreWebdav, reInitZoteroSync } from '../utils/nutstore'
 import { getPref, getPrefWin, setPref } from '../utils/prefs'
 import { findSavedCredentials } from '../utils/sso'
@@ -7,10 +7,28 @@ import { getWebdavPassword, prepareWebdavConfigurationChange, setWebdavPassword 
 
 export { registerNutstoreSSOProtocol, unregisterNutstoreSSOProtocol } from './protocol'
 
+let ssoLoginFailed = false
+
+export function setNutstoreSSOLoginFailed(failed: boolean) {
+  ssoLoginFailed = failed
+  updateSSOLoginFailureVisibility()
+}
+
+function updateSSOLoginFailureVisibility() {
+  const prefWin = getPrefWin()
+  if (!prefWin)
+    return
+
+  const message = getElementById(`${config.addonRef}-sso-login-failed`, prefWin)
+  if (message)
+    setElementVisibility(message, ssoLoginFailed, prefWin)
+}
+
 export async function updateNutstoreSSOPerfs() {
   const prefWin = getPrefWin()
   if (!prefWin)
     return
+  updateSSOLoginFailureVisibility()
   const credentials = await findSavedCredentials()
   if (credentials) {
     const usernameLabel = getElementById(`${config.addonRef}-sso-username`, prefWin)

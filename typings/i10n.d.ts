@@ -31,6 +31,7 @@ export type FluentMessageId =
   | 'pref-force-fix-nutstore-webdav-button'
   | 'pref-sso-authorized-tip'
   | 'pref-sso-login-button'
+  | 'pref-sso-login-failed'
   | 'pref-sso-logout-button'
   | 'pref-sso-title'
   | 'pref-sso-unauthorized-warning'

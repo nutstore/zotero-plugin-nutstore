@@ -2,6 +2,7 @@ pref-title = Nutstore
 pref-sso-title = Account Information
 pref-sso-login-button =
     .label = Click to login
+pref-sso-login-failed = Nutstore sign-in could not be completed. Please sign in again.
 pref-sso-logout-button =
     .label = Logout
 pref-sso-unauthorized-warning = 💡 Please login to Nutstore before syncing.
