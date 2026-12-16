@@ -5,6 +5,8 @@ declare namespace Zotero {
   }
 
   namespace HTTP {
+    const request: _ZoteroTypes.HTTP['request']
+
     namespace CookieBlocker {
       function addURL(url: string): void
     }

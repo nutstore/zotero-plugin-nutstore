@@ -24,7 +24,8 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
    * and all child variables assigned to it is globally accessible.
    * See `src/index.ts` for details.
    */
-  const ctx = { rootURI };
+  Components.utils.importGlobalProperties(["crypto", "fetch", "TextEncoder", "URL", "URLSearchParams", "btoa"]);
+  const ctx = { rootURI, crypto, fetch, Response, TextEncoder, URL, URLSearchParams, btoa };
   ctx._globalThis = ctx;
 
   Services.scriptloader.loadSubScript(

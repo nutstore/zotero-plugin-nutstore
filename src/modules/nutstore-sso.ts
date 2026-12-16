@@ -2,7 +2,7 @@ import { config } from '../../package.json'
 import { getElementById, hideElement, showElement } from '../utils/dom'
 import { clearStoragePasswordInputValue, getNutstoreWebdavUrl, isNutstoreWebdav, reInitZoteroSync } from '../utils/nutstore'
 import { getPref, getPrefWin, setPref } from '../utils/prefs'
-import { decryptToken } from '../utils/sso'
+import { findSavedCredentials } from '../utils/sso'
 import { getWebdavPassword, prepareWebdavConfigurationChange, setWebdavPassword } from '../utils/zotero-compat'
 
 export { registerNutstoreSSOProtocol, unregisterNutstoreSSOProtocol } from './protocol'
@@ -11,17 +11,14 @@ export async function updateNutstoreSSOPerfs() {
   const prefWin = getPrefWin()
   if (!prefWin)
     return
-  const nutstoreToken = getPref('nutstore-sso-token')
-
-  if (nutstoreToken) {
-    const oauthInfo = await decryptToken(nutstoreToken)
-
+  const credentials = await findSavedCredentials()
+  if (credentials) {
     const usernameLabel = getElementById(`${config.addonRef}-sso-username`, prefWin)
 
-    if (!oauthInfo || !usernameLabel)
+    if (!usernameLabel)
       return
 
-    usernameLabel.dataset.l10nArgs = JSON.stringify({ username: oauthInfo.username })
+    usernameLabel.dataset.l10nArgs = JSON.stringify({ username: credentials.username })
     hideElement(`${config.addonRef}-sso-unauthorized-container`, prefWin)
     showElement(`${config.addonRef}-sso-authorized-container`, prefWin)
 
@@ -42,16 +39,8 @@ async function updateForceButtonEnabled() {
     return
   }
 
-  const token = getPref('nutstore-sso-token')
-
-  if (!token || typeof token !== 'string') {
-    toggleForceFixNutstoreWebdavButton('enabled')
-    return
-  }
-
-  const oauthInfo = await decryptToken(token)
-
-  if (!oauthInfo) {
+  const credentials = await findSavedCredentials()
+  if (!credentials) {
     toggleForceFixNutstoreWebdavButton('enabled')
     return
   }
@@ -59,7 +48,7 @@ async function updateForceButtonEnabled() {
   const currentUsername = Zotero.Prefs.get('sync.storage.username')
   const currentPassword = await getWebdavPassword()
 
-  if (currentUsername !== oauthInfo.username || currentPassword !== oauthInfo.access_token) {
+  if (currentUsername !== credentials.username || currentPassword !== credentials.password) {
     toggleForceFixNutstoreWebdavButton('enabled')
   }
   else {
@@ -87,10 +76,6 @@ function toggleForceFixNutstoreWebdavButton(status: 'enabled' | 'disabled') {
 }
 
 export async function clearNutstoreWebdavPerfs() {
-  const nutstoreToken = getPref('nutstore-sso-token')
-  const oauthInfo = await decryptToken(nutstoreToken)
-  if (!oauthInfo)
-    return
   const forceSet = getPref('nutstore-webdav-force-set')
   if (!forceSet)
     return
@@ -108,11 +93,8 @@ export async function clearNutstoreWebdavPerfs() {
 }
 
 export async function forceSetNutstoreWebdavPerfs() {
-  const nutstoreToken = getPref('nutstore-sso-token')
-  if (!nutstoreToken)
-    return
-  const oauthInfo = await decryptToken(nutstoreToken)
-  if (!oauthInfo)
+  const credentials = await findSavedCredentials()
+  if (!credentials)
     return
 
   prepareWebdavConfigurationChange()
@@ -120,9 +102,9 @@ export async function forceSetNutstoreWebdavPerfs() {
   Zotero.Prefs.set('sync.storage.enabled', true)
   Zotero.Prefs.set('sync.storage.protocol', 'webdav')
   Zotero.Prefs.set('sync.storage.scheme', 'https')
-  Zotero.Prefs.set('sync.storage.username', oauthInfo.username)
+  Zotero.Prefs.set('sync.storage.username', credentials.username)
   Zotero.Prefs.set('sync.storage.url', getNutstoreWebdavUrl())
-  await setWebdavPassword(oauthInfo.access_token)
+  await setWebdavPassword(credentials.password)
   await reInitZoteroSync()
 
   setPref('nutstore-webdav-force-set', true)

@@ -2,8 +2,8 @@ import { updateNutstorePerfs } from '.'
 import { config } from '../../package.json'
 import { getEnhancedConfig } from '../utils/enhanced-config'
 import { getString } from '../utils/locale'
-import { clearPref, getPrefWin, setPref } from '../utils/prefs'
-import { launchOAuthUrl } from '../utils/sso'
+import { getPrefWin, setPref } from '../utils/prefs'
+import { clearSavedCredentials, launchOAuthUrl } from '../utils/sso'
 import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
 import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
 
@@ -80,11 +80,10 @@ function bindPrefEvents() {
 
   window.document.querySelector(
     `#${config.addonRef}-sso-logout`,
-  )?.addEventListener('command', () => {
-    clearNutstoreWebdavPerfs()
-
-    clearPref('nutstore-sso-token')
-    updateNutstoreSSOPerfs()
+  )?.addEventListener('command', async () => {
+    if (await clearSavedCredentials())
+      await clearNutstoreWebdavPerfs()
+    await updateNutstoreSSOPerfs()
   })
 
   window.document.querySelector(
