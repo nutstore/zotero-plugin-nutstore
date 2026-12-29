@@ -6,13 +6,16 @@ export function getNutstoreWebdavUrl() {
   return addon.data.env === 'development' ? 'dav-demo.jianguoyun.com/dav' : 'dav.jianguoyun.com/dav'
 }
 
-export function isNutstoreWebdav() {
-  const currentSyncEnabled = Zotero.Prefs.get('sync.storage.enabled')
+export function hasNutstoreWebdavConfiguration() {
   const currentSyncProtocol = Zotero.Prefs.get('sync.storage.protocol')
   const currentSyncScheme = Zotero.Prefs.get('sync.storage.scheme')
   const currentSyncUrl = Zotero.Prefs.get('sync.storage.url')
 
-  return currentSyncEnabled && currentSyncProtocol === 'webdav' && currentSyncScheme === 'https' && currentSyncUrl === getNutstoreWebdavUrl()
+  return currentSyncProtocol === 'webdav' && currentSyncScheme === 'https' && currentSyncUrl === getNutstoreWebdavUrl()
+}
+
+export function isNutstoreWebdav() {
+  return Zotero.Prefs.get('sync.storage.enabled') && hasNutstoreWebdavConfiguration()
 }
 
 /**

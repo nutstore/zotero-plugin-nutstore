@@ -50,5 +50,5 @@ export async function readSsoCredentials(endpoint: string): Promise<SavedSsoCred
 export async function clearSsoCredentials(endpoint: string) {
   const credentials = readSsoCredentials(endpoint)
   clearPref(savedCredentialsPref)
-  return Boolean(await credentials)
+  return await credentials
 }

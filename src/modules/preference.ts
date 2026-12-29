@@ -81,8 +81,14 @@ function bindPrefEvents() {
   window.document.querySelector(
     `#${config.addonRef}-sso-logout`,
   )?.addEventListener('command', async () => {
-    if (await clearSavedCredentials())
-      await clearNutstoreWebdavPerfs()
+    try {
+      const credentials = await clearSavedCredentials()
+      if (credentials)
+        await clearNutstoreWebdavPerfs(credentials)
+    }
+    catch {
+      ztoolkit.log('[Nutstore SSO] could not clear WebDAV configuration')
+    }
     await updateNutstoreSSOPerfs()
   })
 
