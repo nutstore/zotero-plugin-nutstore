@@ -73,14 +73,16 @@ function toggleForceFixNutstoreWebdavButton(status: 'enabled' | 'disabled') {
     return
   const forceButton = getElementById(`${config.addonRef}-force-fix-nutstore-webdav-button`, prefWin)
   if (!forceButton)
-    return;
-  (forceButton as HTMLButtonElement).setAttribute('disabled', status === 'disabled' ? 'true' : 'false')
+    return
 
   if (status === 'disabled') {
+    forceButton.setAttribute('disabled', 'true')
     hideElement(`${config.addonRef}-current-nutstore-webdav-error-container`, prefWin)
     showElement(`${config.addonRef}-current-nutstore-webdav-success-container`, prefWin)
   }
   else {
+    // Zotero 11 treats the presence of the XUL disabled attribute as true.
+    forceButton.removeAttribute('disabled')
     hideElement(`${config.addonRef}-current-nutstore-webdav-success-container`, prefWin)
     showElement(`${config.addonRef}-current-nutstore-webdav-error-container`, prefWin)
   }

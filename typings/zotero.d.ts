@@ -56,11 +56,11 @@ declare namespace Zotero {
 
           get username(): string
 
-          // Zotero 7: Uses synchronous property
+          // Zotero 7 uses a synchronous password property.
           get password(): string
           set password(password: string): void
 
-          // Zotero 8: Uses async method
+          // Zotero 8 introduced async password methods.
           getPassword?(): Promise<string>
           setPassword?(password: string): Promise<void>
 
