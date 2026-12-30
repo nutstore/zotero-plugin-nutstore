@@ -1,18 +1,13 @@
 import type { ProtocolExtension } from '../utils/protocol'
 import { getString } from '../utils/locale'
-import { setPref } from '../utils/prefs'
 import { registerCustomProtocolPath, unregisterCustomProtocolPath } from '../utils/protocol'
-import { decryptToken } from '../utils/sso'
+import { completeOAuth } from '../utils/sso'
 import { forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
 
 class SSOProtocol implements ProtocolExtension {
   noContent = true
   doAction(uri: nsIURI) {
-    const url = new (ztoolkit.getGlobal('URL'))(uri.spec)
-    const s = url.searchParams.get('s')
-    if (s) {
-      onNutstoreSSOProtocolCall(s)
-    }
+    void onNutstoreSSOProtocolCall(uri.spec)
   }
 
   newChannel(uri: nsIURI) {
@@ -43,12 +38,8 @@ export function unregisterNutstoreSSOProtocol() {
   registeredSSOProtocol = undefined
 }
 
-async function onNutstoreSSOProtocolCall(token: string) {
-  const result = await decryptToken(token)
-
-  if (result) {
-    ztoolkit.log('[Nutstore SSO] decrypt success', result)
-    setPref('nutstore-sso-token', token)
+async function onNutstoreSSOProtocolCall(uri: string) {
+  if (await completeOAuth(uri)) {
     updateNutstoreSSOPerfs()
 
     const confirm = Zotero.Prompt.confirm({

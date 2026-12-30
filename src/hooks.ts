@@ -2,6 +2,7 @@ import { startupVerifyEnhancedWebdav } from './modules/enhanced-webdav'
 import { registerNutstoreSSOProtocol, unregisterNutstoreSSOProtocol } from './modules/nutstore-sso'
 import { registerPerfObserver, registerPrefs, registerPrefsScripts } from './modules/preference'
 import { initLocale } from './utils/locale'
+import { cancelPkceLogin } from './utils/sso-pkce'
 import { createZToolkit } from './utils/ztoolkit'
 
 async function onStartup() {
@@ -47,6 +48,7 @@ async function onMainWindowUnload(win: _ZoteroTypes.MainWindow): Promise<void> {
 }
 
 function onShutdown(): void {
+  cancelPkceLogin()
   unregisterNutstoreSSOProtocol()
   ztoolkit.unregisterAll()
   addon.data.dialog?.window?.close()
