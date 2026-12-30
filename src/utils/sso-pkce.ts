@@ -4,8 +4,13 @@ import { createAuthSession, DEFAULT_SSO_ENDPOINT, exchangeAuthToken, extractCall
 export const ssoEndpoint = DEFAULT_SSO_ENDPOINT
 
 type SaveCredentials = (credentials: WebDavCredentials, isCurrent: () => boolean) => Promise<boolean>
-let pendingLogin: ReturnType<typeof createAuthSession> | undefined
-let callbackQueue = Promise.resolve()
+
+interface PendingLogin {
+  authSession: ReturnType<typeof createAuthSession>
+  callbackQueue: Promise<void>
+}
+
+let pendingLogin: PendingLogin | undefined
 
 const fetchExchange: typeof fetch = async (url, init) => {
   if (typeof url !== 'string' || typeof init?.body !== 'string')
@@ -33,10 +38,13 @@ const fetchExchange: typeof fetch = async (url, init) => {
 
 export async function launchOAuthUrl() {
   // The SDK sends the challenge in the browser URL. Keep the verifier in memory.
-  const login = createAuthSession({ app: 'zotero', endpoint: ssoEndpoint })
+  const login: PendingLogin = {
+    authSession: createAuthSession({ app: 'zotero', endpoint: ssoEndpoint }),
+    callbackQueue: Promise.resolve(),
+  }
   pendingLogin = login
   try {
-    const { url } = await login
+    const { url } = await login.authSession
     if (pendingLogin === login)
       Zotero.launchURL(url)
   }
@@ -53,19 +61,19 @@ export async function completePkceLogin(uri: string, saveCredentials: SaveCreden
   if (!token || !login)
     return false
 
-  const result = callbackQueue.then(() => exchangeCallback(login, token, saveCredentials))
-  callbackQueue = result.then(() => undefined, () => undefined)
+  const result = login.callbackQueue.then(() => exchangeCallback(login, token, saveCredentials))
+  login.callbackQueue = result.then(() => undefined, () => undefined)
   return result
 }
 
-async function exchangeCallback(login: NonNullable<typeof pendingLogin>, token: string, saveCredentials: SaveCredentials) {
+async function exchangeCallback(login: PendingLogin, token: string, saveCredentials: SaveCredentials) {
   const isCurrent = () => pendingLogin === login
   if (!isCurrent())
     return false
 
   let exchangeAccepted = false
   try {
-    const { verifier } = await login
+    const { verifier } = await login.authSession
     if (!isCurrent())
       return false
 
