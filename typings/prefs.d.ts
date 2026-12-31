@@ -8,6 +8,7 @@ declare namespace _ZoteroTypes {
   interface Prefs {
     PluginPrefsMap: {
       "nutstore-sso-token": string;
+      "metering-reminders": string;
     };
   }
 }

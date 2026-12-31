@@ -1,3 +1,4 @@
+import { stopMetering } from './modules/metering'
 import { initPreferences, onPrefsLoad } from './modules/preference'
 import { unregisterNutstoreSSOProtocol } from './modules/protocol'
 import { initLocale } from './utils/locale'
@@ -40,6 +41,7 @@ async function onMainWindowUnload(win: _ZoteroTypes.MainWindow): Promise<void> {
 }
 
 function onShutdown(): void {
+  stopMetering()
   cancelPkceLogin()
   unregisterNutstoreSSOProtocol()
   ztoolkit.unregisterAll()

@@ -94,3 +94,114 @@
     border-color: #387e5c;
   }
 }
+
+.nutstore-account-label[hidden] + .nutstore-username {
+  font-weight: 600;
+}
+
+.nutstore-plan {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgb(73 140 236 / 12%);
+  color: #215eb7;
+  font-size: 0.92em;
+}
+
+.nutstore-metering {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 14px;
+  border-bottom: 1px solid rgb(119 148 187 / 25%);
+  padding-bottom: 16px;
+  line-height: 1.5;
+}
+
+.nutstore-meter-row,
+.nutstore-warning {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.nutstore-amount,
+.nutstore-meter-note,
+.nutstore-updated {
+  color: var(--fill-secondary, currentColor);
+  font-variant-numeric: tabular-nums;
+}
+
+.nutstore-updated {
+  margin-inline-start: auto;
+  font-size: 0.92em;
+}
+
+.nutstore-track {
+  margin-top: 6px;
+  height: 6px;
+  background: rgb(128 153 182 / 22%);
+  border-radius: 6px;
+}
+
+.nutstore-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #4282db;
+}
+
+.nutstore-full .nutstore-fill {
+  background: #df7929;
+}
+
+.nutstore-warning,
+.nutstore-full .nutstore-amount {
+  color: #97400d;
+}
+
+.nutstore-warning {
+  background: #fff4e5;
+  padding: 11px 13px;
+  border-radius: 7px;
+}
+
+.nutstore-warning > div {
+  flex: 1 1 165px;
+}
+
+.nutstore-warning-title {
+  font-weight: 600;
+}
+
+.nutstore-warning button {
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 1px solid currentColor;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.nutstore-warning button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .nutstore-plan {
+    color: #96c2ff;
+  }
+
+  .nutstore-warning,
+  .nutstore-full .nutstore-amount {
+    color: #ffbd85;
+  }
+
+  .nutstore-warning {
+    background: #422e22;
+  }
+}

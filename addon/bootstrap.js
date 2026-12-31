@@ -26,6 +26,10 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
    */
   Components.utils.importGlobalProperties(["crypto", "fetch", "TextEncoder", "URL", "URLSearchParams", "btoa"]);
   const ctx = { rootURI, crypto, fetch, Response, TextEncoder, URL, URLSearchParams, btoa };
+  if ("__testBuild__" === "true") {
+    Components.utils.importGlobalProperties(["DOMParser"]);
+    ctx.DOMParser = DOMParser;
+  }
   ctx._globalThis = ctx;
 
   Services.scriptloader.loadSubScript(
@@ -68,6 +72,7 @@ function uninstall(data, reason) {
     "nutstore-sso-token",
     "nutstore-webdav-force-set",
     "nutstore-env-mode",
+    "metering-reminders",
   ];
 
   for (const key of pluginPrefs) {

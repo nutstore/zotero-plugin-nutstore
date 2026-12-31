@@ -1,7 +1,7 @@
 declare namespace Zotero {
 
   namespace Prompt {
-    function confirm({ window: Window, title: string, text: string, button0: string, button1: string }): 0 | 1
+    function confirm(options: { window: Window, title: string, text: string, button0: string, button1?: string, defaultButton?: 0 | 1 }): 0 | 1
   }
 
   namespace HTTP {
@@ -16,6 +16,7 @@ declare namespace Zotero {
 
     namespace Runner {
 
+      const enabled: boolean | string | undefined
       function getStorageController(mode: 'webdav'): Zotero.Sync.Storage.Mode.WebDAV
     }
 

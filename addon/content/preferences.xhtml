@@ -54,17 +54,20 @@
         <vbox id="__addonRef__-setup" hidden="true">
           <html:div id="__addonRef__-account" class="nutstore-account">
             <html:div>
-              <html:span class="nutstore-account-label" data-l10n-id="pref-account-label"/>
-              <html:span id="__addonRef__-username" dir="auto"/>
+              <html:span id="__addonRef__-account-label" class="nutstore-account-label" data-l10n-id="pref-account-label"/>
+              <html:span id="__addonRef__-username" class="nutstore-username" dir="auto"/>
+              <html:span id="__addonRef__-plan" class="nutstore-plan" hidden="true"/>
             </html:div>
             <button id="__addonRef__-sso-logout" data-l10n-id="pref-sso-logout-button"/>
           </html:div>
           <html:div id="__addonRef__-client-unavailable" class="nutstore-detail"
                     data-l10n-id="pref-client-unavailable" hidden="true"/>
+          <html:div id="__addonRef__-metering" class="nutstore-metering" hidden="true" aria-live="polite"/>
           <hbox class="nutstore-actions" align="center">
             <button id="__addonRef__-configure" class="nutstore-primary" data-l10n-id="pref-configure-button"/>
             <html:span id="__addonRef__-success" class="nutstore-success" role="status"
                        data-l10n-id="pref-success" hidden="true"/>
+            <html:span id="__addonRef__-updated" class="nutstore-updated" hidden="true"/>
           </hbox>
           <html:div id="__addonRef__-client-tip" class="nutstore-client-tip"
                     data-l10n-id="pref-client-tip" hidden="true"/>
