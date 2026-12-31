@@ -1,4 +1,3 @@
-import type { DialogHelper } from 'zotero-plugin-toolkit'
 import { config } from '../package.json'
 import hooks from './hooks'
 import { createZToolkit } from './utils/ztoolkit'
@@ -16,9 +15,8 @@ class Addon {
     }
     prefs?: {
       window: Window
+      canConfigure: boolean
     }
-    dialog?: DialogHelper
-    isRegistered: boolean
   }
 
   // Lifecycle hooks
@@ -33,7 +31,6 @@ class Addon {
       env: __env__,
       initialized: false,
       ztoolkit: createZToolkit(),
-      isRegistered: false,
     }
     this.hooks = hooks
     this.api = {}

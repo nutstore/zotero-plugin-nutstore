@@ -1,0 +1,96 @@
+.nutstore-sync [hidden] {
+  display: none !important;
+}
+
+.nutstore-client-tip {
+  margin-top: 12px;
+  color: var(--fill-secondary, currentColor);
+}
+
+.nutstore-sync {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid rgb(63 128 210 / 20%);
+  border-radius: 12px;
+  background: linear-gradient(115deg, rgb(72 146 243 / 11%), rgb(72 146 243 / 3%));
+}
+
+.nutstore-logo {
+  width: 36px;
+  height: 36px;
+}
+
+.nutstore-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.nutstore-account,
+.nutstore-detail {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.nutstore-account {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nutstore-account-label {
+  color: var(--fill-secondary, color-mix(in srgb, currentColor 72%, transparent));
+  white-space: nowrap;
+}
+
+.nutstore-account button {
+  flex-shrink: 0;
+}
+
+.nutstore-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.nutstore-sync button {
+  margin: 0;
+}
+
+.nutstore-sync button.nutstore-primary {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 16px;
+  background: #2265c7;
+  color: white;
+}
+
+.nutstore-sync button.nutstore-primary:hover:not([disabled]) {
+  background: #194fa2;
+}
+
+.nutstore-sync button.nutstore-primary[disabled] {
+  opacity: 0.6;
+}
+
+.nutstore-success {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: #11623e;
+  background: #d5f5e2;
+  border: 1px solid #8fd7af;
+}
+
+@media (prefers-color-scheme: dark) {
+  .nutstore-success {
+    color: #a1f2c3;
+    background: #153e31;
+    border-color: #387e5c;
+  }
+}

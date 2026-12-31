@@ -1,115 +1,43 @@
-# Nutstore Zotero Plugin
+# Nutstore for Zotero
 
-[![zotero target version](https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936)](https://www.zotero.org)
-[![Using Zotero Plugin Template](https://img.shields.io/badge/Using-Zotero%20Plugin%20Template-blue?style=flat-square&logo=github)](https://github.com/windingwind/zotero-plugin-template)
+Set up WebDAV attachment syncing for **My Library** without entering a server address or password manually. The plugin fills in the settings once you confirm. Zotero handles server verification and file transfers.
 
-This is a Zotero plugin for Nutstore.
+<img src="./doc/nutstore_logo.svg" alt="Nutstore" width="240">
 
-<div align=center><img src="./doc/nutstore_logo.svg" width="800px"></img></div>
+## Installation
 
-## 🤔 What can it do?
+The plugin supports Zotero 7–11.
 
-- One-click login to nutstore no longer requires cumbersome webdav configuration
-- Enhanced webdav with Nutstore desktop client (Avoid the issues caused by directly using Nutstore webdav.)
+1. Download the `.xpi` file from the [latest release](https://github.com/nutstore/zotero-plugin-nutstore/releases/latest).
+2. In Zotero, open **Tools → Plugins**.
+3. Use the gear menu to install a plugin from a file, then select the downloaded `.xpi`.
 
-## 📦 Install Guide
+## Set up attachment sync
 
-- Download the plugin (.xpi file) from below.
+1. In Zotero’s **Settings → Sync**, sign in to Zotero and enable file syncing for **My Library**.
+2. Open **Settings → Nutstore Sync Assistant**. The plugin selects a mode at startup.
+   - **Standard mode** — Click **Sign In to Nutstore**, authorize in your browser, and allow it to open Zotero. If you’re already signed in, click **Set Up Sync**.
+   - **Enhanced mode (Windows only)** — If the plugin detects a valid Nutstore desktop configuration, it uses the local WebDAV service. Keep the desktop app running and signed in, then click **Set Up Sync**.
+3. Check the account in the confirmation dialog. Click **Set Up Sync** to replace the current attachment sync settings for **My Library**, or **Cancel** to keep them.
 
-  - [Latest Stable](https://github.com/nutstore/zotero-plugin-nutstore/releases/latest)
-  - [All Releases](https://github.com/nutstore/zotero-plugin-nutstore/releases)
+After **Settings saved** appears, use **Verify Server** in Zotero’s sync settings to check the connection.
 
-  _Note_: If you're using Firefox as your browser, right-click the `.xpi` and select "Save As.."
+The plugin never updates your settings automatically. If the desktop app’s port or credentials change, run **Set Up Sync** again. Signing out of the plugin or uninstalling it leaves Zotero’s sync settings intact.
 
-- In Zotero click `Tools` in the top menu bar and then click `Plugins`
-- Go to the Extensions page and then click the gear icon in the top right.
-- Select `Install Add-on from file`.
-- Browse to where you downloaded the `.xpi` file and select it.
-- Finish!
+## Development
 
-## 📖 User Manual
+See [Plugin architecture](./doc/architecture.md) for the configuration workflow and credential handling.
 
-### 1. Login to Nutstore to help you configure Zotero Sync
+Use Node.js 22 or later and pnpm 10. Set `NUTSTORE_PAT` to a GitHub token with read access to the `@nutstore` packages on GitHub Packages.
 
-- Click the login button in the plugin perference panel.
-- In the popped-up web page, log in to Nutstore account.
-- Then click `open Zotero` on the web page.
-- Done! Now your Zotero will use Nutstore service for file synchronization.
-
-### 2. Enhanced Webdav
-
-> Note: This feature is only available for `Windows` now.
-
-## 🛠️ Development
-
-Please see [zotero-plugin-template](https://github.com/windingwind/zotero-plugin-template).
-
-### Directory Structure
-
-This section shows the directory structure of a template.
-
-- All `.js/.ts` code files are in `./src`;
-- Addon config files: `./addon/manifest.json`;
-- UI files: `./addon/content/*.xhtml`.
-- Locale files: `./addon/locale/**/*.flt`;
-- Preferences file: `./addon/prefs.js`;
-
-```shell
-.
-|-- .github/                  # github conf
-|-- .vscode/                  # vscode conf
-|-- addon                     # static files
-|   |-- bootstrap.js
-|   |-- content
-|   |   |-- icons
-|   |   |   |-- favicon.png
-|   |   |   `-- favicon@0.5x.png
-|   |   |-- preferences.xhtml
-|   |   `-- zoteroPane.css
-|   |-- locale
-|   |   |-- en-US
-|   |   |   |-- addon.ftl
-|   |   |   |-- mainWindow.ftl
-|   |   |   `-- preferences.ftl
-|   |   `-- zh-CN
-|   |       |-- addon.ftl
-|   |       |-- mainWindow.ftl
-|   |       `-- preferences.ftl
-|   |-- manifest.json
-|   `-- prefs.js
-|-- build                         # build dir
-|-- node_modules
-|-- src                           # source code of scripts
-|   |-- addon.ts                  # base class
-|   |-- hooks.ts                  # lifecycle hooks
-|   |-- index.ts                  # main entry
-|   |-- modules                   # sub modules
-|   |   |-- examples.ts
-|   |   `-- preferenceScript.ts
-|   `-- utils                 # utilities
-|       |-- locale.ts
-|       |-- prefs.ts
-|       |-- wait.ts
-|       |-- window.ts
-|       `-- ztoolkit.ts
-|-- typings                   # ts typings
-|   `-- global.d.ts
-
-|-- .env                      # enviroment config (do not check into repo)
-|-- .env.example              # template of enviroment config, https://github.com/northword/zotero-plugin-scaffold
-|-- .gitignore                # git conf
-|-- .gitattributes            # git conf
-|-- eslint.config.mjs         # eslint conf, https://eslint.org/
-|-- LICENSE
-|-- package-lock.json
-|-- package.json
-|-- tsconfig.json             # typescript conf, https://code.visualstudio.com/docs/languages/jsconfig
-|-- README.md
-`-- zotero-plugin.config.ts   # scaffold conf, https://github.com/northword/zotero-plugin-scaffold
+```sh
+pnpm install
+pnpm build
+node --test test/webdav.test.mjs
 ```
 
-## Disclaimer
+The build produces `.scaffold/build/nutstore.xpi`.
 
-Use this code under AGPL. No warranties are provided. Keep the laws of your locality in mind!
+## License
 
-If you want to change the license, please contact us.
+[AGPL-3.0-or-later](./LICENSE)

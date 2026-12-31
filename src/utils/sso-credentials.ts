@@ -26,7 +26,11 @@ export async function saveSsoCredentials(endpoint: string, { username, password 
   if (!canSave())
     return false
 
-  setPref(savedCredentialsPref, encryptedCredentialsPrefix + encrypted)
+  const saved = encryptedCredentialsPrefix + encrypted
+  setPref(savedCredentialsPref, saved)
+  if (getPref(savedCredentialsPref) !== saved)
+    throw new Error('SSO credentials could not be saved')
+
   return true
 }
 
@@ -47,8 +51,8 @@ export async function readSsoCredentials(endpoint: string): Promise<SavedSsoCred
   }
 }
 
-export async function clearSsoCredentials(endpoint: string) {
-  const credentials = readSsoCredentials(endpoint)
+export function clearSsoCredentials() {
   clearPref(savedCredentialsPref)
-  return await credentials
+  if (getPref(savedCredentialsPref))
+    throw new Error('SSO credentials are still saved after logout')
 }

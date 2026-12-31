@@ -1,24 +1,14 @@
-prefs-title = 坚果云
-nutstore-sso-token-not-found = 未找到坚果云账户信息
-nutstore-webdav = 坚果云 webdav
-auto-write-nutstore-webdav-text = 是否自动写入坚果云 webdav 配置
-auto-write-nutstore-webdav-text-button0 = 写入
-auto-write-nutstore-webdav-text-button1 = 取消
-
-storage-not-enabled-title = 设置错误
-storage-not-enabled-message = 文件同步未开启，请先开启文件同步
-
-username-not-match-title = 用户名不匹配
-username-not-match-message = 坚果云账户信息中的用户名与坚果云客户端的用户名不匹配
-
-enhanced-webdav-server-verify-success-title = 坚果云服务验证成功
-enhanced-webdav-server-verify-success-message = 坚果云服务验证成功，请继续使用坚果云客户端进行同步。
-
-enhanced-webdav-server-verify-failed-title = 坚果云服务验证失败
-enhanced-webdav-server-verify-failed-message = 坚果云服务验证失败。请确保：① 您已登录 Zotero；② 已勾选“我的文库”附件同步方式；③ 坚果云客户端正在运行并已登录。
-
-enhanced-webdav-config-not-found-title = 坚果云配置文件未找到
-enhanced-webdav-config-not-found-message = 坚果云配置文件未找到，请检查坚果云客户端是否正常运行。
-
-enhanced-webdav-server-fix-success-title = 坚果云服务修复成功
-enhanced-webdav-server-fix-success-message = 坚果云服务修复成功，请继续使用坚果云客户端进行同步。
+prefs-title = 坚果云同步助手
+configure-title = 使用坚果云同步文献附件？
+configure-message =
+    坚果云账号：{ $username }
+    将启用「我的文库」附件同步并覆盖原有设置。
+configure = 一键配置
+cancel = 取消
+sso-login-failed = 登录坚果云失败，请重试。
+configure-failed = 配置未完成，部分设置可能已更改。请再次点击「一键配置」或检查 Zotero 同步设置。
+file-sync-reset-failed = 未能重置文件同步历史。请在 Zotero 设置中为「我的文库」执行「重置文件同步历史」，再点击「一键配置」。
+sso-logout-title = 退出坚果云账号？
+sso-logout = 退出登录
+sso-logout-confirm-message = 退出仅清除插件登录信息，不会更改 Zotero 的附件同步设置。
+sso-logout-failed = 退出登录失败，请重试。

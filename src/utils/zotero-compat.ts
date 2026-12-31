@@ -7,22 +7,7 @@ interface WebDavControllerLegacy {
 }
 
 interface WebDavControllerModern {
-  getPassword: () => Promise<string>
   setPassword: (password: string) => Promise<void>
-}
-
-/**
- * Read the WebDAV password using the async getter when available,
- * falling back to the legacy password property.
- */
-export async function getWebdavPassword(): Promise<string> {
-  const controller = Zotero.Sync.Runner.getStorageController('webdav')
-
-  if ('getPassword' in controller && typeof controller.getPassword === 'function') {
-    return await (controller as WebDavControllerModern).getPassword()
-  }
-
-  return (controller as WebDavControllerLegacy).password
 }
 
 /**
@@ -41,7 +26,7 @@ export async function setWebdavPassword(password: string): Promise<void> {
 }
 
 /**
- * Discard a cached WebDAV controller before changing its settings.
+ * Discard the old WebDAV controller before saving the password.
  *
  * Zotero caches storage controllers. Zotero 10 resets this cache when the
  * WebDAV server settings change, so the next password write uses a controller

@@ -1,28 +1,19 @@
-pref-title = Nutstore
-pref-sso-title = Account Information
+pref-title = Nutstore Sync Assistant
+pref-sso-intro = Sign in to Nutstore to set up attachment syncing in Zotero.
 pref-sso-login-button =
-    .label = Click to login
+    .label = Sign In to Nutstore
+pref-account-label = Nutstore account:
 pref-sso-logout-button =
-    .label = Logout
-pref-sso-unauthorized-warning = 💡 Please login to Nutstore before syncing.
-pref-sso-authorized-tip = 📌 After logging in to Nutstore, you still need to log in to Zotero to synchronize normally.
-pref-enhanced-webdav-authorized-tip = 📌 This feature requires the Nutstore client to be installed and logged in. 
-pref-sso-username-label = Username: { $username }
-pref-force-fix-nutstore-webdav-button =
-    .label = Force Fix
-pref-current-nutstore-webdav-success = Current webdav configuration is correct 🎉
-pref-current-nutstore-webdav-error = Current webdav configuration is incorrect 🚫
+    .label = Sign Out
+pref-configure-button =
+    .label = Set Up Sync
+pref-success = ✓ Settings saved
 
-pref-enhanced-webdav-title = Enhanced WebDAV
-pref-enhanced-webdav-server-verify-button =
-    .label = Verify Nutstore Service
-pref-enhanced-webdav-username-label = Username: { $username }
-
-pref-enhanced-webdav-server-fix-button =
-    .label = Fix Nutstore Service
+pref-client-tip = Keep the Nutstore desktop app running and signed in.
+pref-client-unavailable = Could not read the Nutstore settings. Make sure the desktop app is running and signed in, then return to this page.
 
 pref-disabled-storage-warning = ⚠️ "File Sync" is not currently enabled, causing Nutstore to be unable to sync properly.
 pref-enabled-storage-guide = Please follow the steps below to enable file sync:
 pref-enabled-storage-guide-step-1 = Go to "Preferences" → "Sync" and log in to Zotero;
 pref-enabled-storage-guide-step-2 = Check the attachment sync method for "My Library";
-pref-enabled-storage-guide-step-3 = Restart Zotero to enable normal synchronization;
+pref-enabled-storage-guide-step-3 = Return to Nutstore Sync Assistant to finish setup.
