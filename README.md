@@ -24,6 +24,12 @@ After **Settings saved** appears, use **Verify Server** in Zotero’s sync setti
 
 The plugin never updates your settings automatically. If the desktop app’s port or credentials change, run **Set Up Sync** again. Signing out of the plugin or uninstalling it leaves Zotero’s sync settings intact.
 
+## Account usage and reminders
+
+In standard mode, **Nutstore Sync Assistant** shows the signed-in account’s plan, usage, and last successful update. Automatic reminders apply when **My Library** attachment syncing uses the same Nutstore WebDAV account.
+
+The first confirmed traffic limit, full storage quota, expired plan, or frozen account triggers a reminder. While the account remains affected, it can trigger at most one reminder every 72 hours, even across Zotero restarts. A successful check that finds the account healthy resets the reminder. See [Account checks and reminders](./doc/architecture.md#account-checks-and-reminders) for query and retry intervals.
+
 ## Development
 
 See [Plugin architecture](./doc/architecture.md) for the configuration workflow and credential handling.

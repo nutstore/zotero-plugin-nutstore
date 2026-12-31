@@ -83,6 +83,7 @@ it('reports rejected callbacks once per login and accepts the next valid callbac
 function setup(client) {
   const writes = []
   const prompts = []
+  const reminderTasks = []
   const prefs = { 'sync.storage.enabled': true }
   const controller = {
     clearCachedCredentials() { writes.push('clear') },
@@ -92,6 +93,9 @@ function setup(client) {
   const context = {
     addon: { data: { config, env: 'production' } },
     ChromeUtils: { importESModule: () => context.Zotero },
+    Date: class extends Date {
+      static now() { return context.now ?? Date.now() }
+    },
     TextEncoder,
     btoa,
     credentials: { username: 'sso@example.com', password: 'sso-password' },
@@ -103,6 +107,12 @@ function setup(client) {
       isWin: true,
       locale: 'en-US',
       setTimeout(fn, ms) {
+        if (ms === 0) {
+          reminderTasks.push(fn)
+          if (!context.deferReminders)
+            queueMicrotask(() => reminderTasks.shift()?.())
+          return 2
+        }
         context.timer = { fn, ms }
         return 1
       },
@@ -125,7 +135,7 @@ function setup(client) {
       },
       Libraries: { userLibraryID: 42 },
       Sync: {
-        Runner: { getStorageController: () => controller },
+        Runner: { enabled: true, getStorageController: () => controller },
         Storage: { Local: { async resetAllSyncStates(id) { writes.push(`reset:${id}`) } } },
       },
     },
@@ -154,7 +164,9 @@ function setup(client) {
   imports['../utils/enhanced-config'] = load('utils/enhanced-config')
   imports['./nutstore-sso'] = load('modules/nutstore-sso')
   imports['./metering'] = load('modules/metering')
+  imports['./metering-warning'] = load('modules/metering-warning')
   imports['./metering-view'] = load('modules/metering-view')
+  imports['./metering-reminder'] = load('modules/metering-reminder')
   imports['./webdav'] = load('modules/webdav')
   const ui = load('modules/preference')
   const nodes = {}
@@ -191,6 +203,7 @@ function setup(client) {
     document: doc,
     setTimeout() {},
   }
+  context.Zotero.getMainWindow = () => win
   return {
     context,
     controller,
@@ -198,6 +211,9 @@ function setup(client) {
     prompts,
     prefs,
     nodes,
+    metering: imports['./metering'],
+    reminders: imports['./metering-reminder'],
+    reminderTasks,
     async open() {
       await ui.initPreferences()
       ui.onPrefsLoad(win, pane)
@@ -509,6 +525,280 @@ const free = {
   free_down_rate: 3221225472,
   rate_reset_left_ms: 604800000,
 }
+
+function useNutstoreSync(prefs, username) {
+  Object.assign(prefs, {
+    'sync.storage.enabled': true,
+    'sync.storage.protocol': 'webdav',
+    'sync.storage.scheme': 'https',
+    'sync.storage.url': 'dav.jianguoyun.com/dav',
+    'sync.storage.username': username,
+  })
+}
+
+it('reminds per account across restarts and resets only after a successful healthy response', async () => {
+  const dialogs = []
+  const first = setup()
+  const key = `${first.context.addon.data.config.prefsPrefix}.metering-reminders`
+  const start = Date.UTC(2026, 0, 1)
+  const reminderInterval = 72 * 60 * 60 * 1000
+  useNutstoreSync(first.prefs, first.context.credentials.username)
+  first.context.now = start
+  first.context.Zotero.HTTP.request = async () => meteringResponse(free)
+  first.context.Zotero.Prompt.confirm = (dialog) => {
+    dialogs.push(dialog)
+    return 1
+  }
+  await first.open()
+  await first.show()
+  assert.equal(dialogs.length, 1)
+  assert.equal(dialogs[0].title, 'meter-upload-full')
+  assert.match(dialogs[0].text, /meter-wait/)
+  assert.equal(dialogs[0].button0, 'meter-upgrade')
+  assert.equal(dialogs[0].button1, 'meter-reminder-dismiss')
+  assert.equal(dialogs[0].defaultButton, 1)
+  assert.equal(first.context.launchedURL, undefined)
+
+  const restarted = setup()
+  Object.assign(restarted.prefs, first.prefs)
+  restarted.context.now = start + reminderInterval - 1
+  restarted.context.Zotero.HTTP.request = async () => meteringResponse({ account_state: 'frozen', expire_time: 0 })
+  restarted.context.Zotero.Prompt.confirm = (dialog) => {
+    dialogs.push(dialog)
+    return 0
+  }
+  await restarted.open()
+  await restarted.show()
+  assert.equal(dialogs.length, 1)
+  assert.match(JSON.stringify(restarted.nodes.metering.children), /meter-frozen/)
+
+  restarted.context.now++
+  restarted.context.timer.fn()
+  await setImmediate()
+  assert.equal(dialogs.length, 2)
+  assert.equal(dialogs[1].title, 'meter-frozen')
+  assert.equal(restarted.context.launchedURL, 'https://www.jianguoyun.com/')
+
+  restarted.context.Zotero.HTTP.request = async () => ({ status: 503, getResponseHeader: () => null })
+  restarted.context.timer.fn()
+  await setImmediate()
+  restarted.context.Zotero.HTTP.request = async () => meteringResponse(free)
+  restarted.context.timer.fn()
+  await setImmediate()
+  assert.equal(dialogs.length, 2)
+  assert.equal(JSON.parse(restarted.prefs[key])['sso@example.com'], start + reminderInterval)
+
+  restarted.context.Zotero.HTTP.request = async () => meteringResponse({ ...free, free_up_rate: 1 })
+  restarted.context.timer.fn()
+  await setImmediate()
+  assert.deepEqual(JSON.parse(restarted.prefs[key]), {})
+  restarted.context.Zotero.HTTP.request = async () => meteringResponse(free)
+  restarted.context.timer.fn()
+  await setImmediate()
+  assert.equal(dialogs.length, 3)
+
+  const other = setup()
+  Object.assign(other.prefs, restarted.prefs)
+  other.context.now = restarted.context.now
+  other.context.credentials = { username: 'other@example.com', password: 'other-password' }
+  useNutstoreSync(other.prefs, 'other@example.com')
+  other.context.Zotero.HTTP.request = async () => meteringResponse({
+    account_state: 'standard_team_edition',
+    storage_quota: 0,
+    used_storage: 0,
+    expire_time: 0,
+  })
+  other.context.Zotero.Prompt.confirm = (dialog) => {
+    dialogs.push(dialog)
+    return 0
+  }
+  await other.open()
+  await other.show()
+  assert.equal(dialogs.length, 4)
+  const teamReminder = dialogs[3]
+  assert.equal(teamReminder.title, 'meter-expired')
+  assert.match(teamReminder.text, /meter-team-renew/)
+  assert.equal(teamReminder.button0, 'meter-reminder-dismiss')
+  assert.equal(teamReminder.button1, undefined)
+})
+
+it('only reminds for the account currently used by Nutstore WebDAV', async () => {
+  const { context, prefs, prompts, open, show } = setup()
+  useNutstoreSync(prefs, 'different@example.com')
+  context.Zotero.HTTP.request = async () => meteringResponse(free)
+  await open()
+  await show()
+  assert.deepEqual(prompts, [])
+  useNutstoreSync(prefs, context.credentials.username)
+  prefs['sync.storage.url'] = 'elsewhere.example.com/dav'
+  context.timer.fn()
+  await setImmediate()
+  assert.deepEqual(prompts, [])
+  useNutstoreSync(prefs, context.credentials.username)
+  prefs['sync.storage.enabled'] = false
+  context.timer.fn()
+  await setImmediate()
+  assert.deepEqual(prompts, [])
+  prefs['sync.storage.enabled'] = true
+  context.Zotero.Sync.Runner.enabled = false
+  context.timer.fn()
+  await setImmediate()
+  assert.deepEqual(prompts, [])
+  context.Zotero.Sync.Runner.enabled = true
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(prompts.length, 1)
+})
+
+it('shows the previously confirmed restriction after configuring WebDAV', async () => {
+  const { context, prefs, nodes, prompts, open, show } = setup()
+  let requests = 0
+  context.Zotero.HTTP.request = async () => {
+    requests++
+    return meteringResponse(free)
+  }
+
+  await open()
+  await show()
+  assert.deepEqual(prompts, [])
+
+  context.choice = 0
+  await nodes.configure.command()
+  await setImmediate()
+  assert.equal(prefs['sync.storage.username'], context.credentials.username)
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1], /meter-reminder-impact/)
+  assert.equal(requests, 1)
+})
+
+it('checks the current account and reminder action when the dialog closes', () => {
+  for (const [scenario, replacement, shouldLaunch] of [
+    ['same action after refresh', {}, true],
+    ['different account', { username: 'other@example.com' }, false],
+    ['purchase action with the same URL', {
+      data: { kind: 'paid', team: false, expires: null, storage: { full: true } },
+    }, false],
+    ['account recovered', { data: { kind: 'free', up: { full: false }, down: { full: false } } }, false],
+  ]) {
+    const { context, metering, reminders, reminderTasks, prefs } = setup()
+    const username = context.credentials.username
+    useNutstoreSync(prefs, username)
+    context.deferReminders = true
+    const state = { username, data: metering.parseMetering(meteringResponse(free).responseXML) }
+    let current = state
+    context.Zotero.Prompt.confirm = (dialog) => {
+      assert.equal(dialog.button0, 'meter-upgrade')
+      current = { ...state, ...replacement }
+      return 0
+    }
+
+    reminders.updateMeteringReminder(state, () => current, () => true)
+    reminderTasks.shift()()
+    assert.equal(context.launchedURL?.startsWith('https://www.jianguoyun.com/s/pricing?') ?? false, shouldLaunch, scenario)
+  }
+})
+
+it('finishes metering before showing a reminder and skips reminders while the dialog is open', async () => {
+  const { context, metering, reminders, reminderTasks, prefs, prompts, open, show } = setup()
+  const username = context.credentials.username
+  const interval = 72 * 60 * 60 * 1000
+  useNutstoreSync(prefs, username)
+  context.now = Date.UTC(2026, 0, 1)
+  context.deferReminders = true
+  let requests = 0
+  context.Zotero.HTTP.request = async () => {
+    requests++
+    return meteringResponse(free)
+  }
+
+  await open()
+  await show()
+  assert.equal(context.timer.ms, 7200000)
+  assert.equal(reminderTasks.length, 1)
+  prefs['sync.storage.username'] = 'different@example.com'
+  reminderTasks.shift()()
+  assert.deepEqual(prompts, [])
+  assert.equal(requests, 1)
+
+  useNutstoreSync(prefs, username)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(reminderTasks.length, 1)
+  const confirm = context.Zotero.Prompt.confirm
+  let observedWhileOpen
+  context.Zotero.Prompt.confirm = (dialog) => {
+    assert.equal(context.timer.ms, 7200000)
+    confirm(dialog)
+    context.now += interval
+    observedWhileOpen = { ...metering.getMetering() }
+    reminders.updateMeteringReminder(observedWhileOpen, () => observedWhileOpen, () => true)
+    assert.equal(reminderTasks.length, 0)
+    return 1
+  }
+  reminderTasks.shift()()
+  assert.equal(prompts.length, 1)
+  assert.equal(requests, 2)
+  reminders.updateMeteringReminder(observedWhileOpen, () => observedWhileOpen, () => true)
+  assert.equal(reminderTasks.length, 0)
+
+  context.Zotero.Prompt.confirm = confirm
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(reminderTasks.length, 1)
+  reminderTasks.shift()()
+  assert.equal(prompts.length, 2)
+  assert.equal(requests, 3)
+})
+
+it('clears persisted reminder records only on uninstall and preserves native WebDAV settings', () => {
+  const { prefs } = setup()
+  useNutstoreSync(prefs, 'sso@example.com')
+  const reminder = 'extensions.zotero.zotero-plugin-nutstore.metering-reminders'
+  prefs[reminder] = '{"sso@example.com":100}'
+  const bootstrap = runInNewContext(`${read('../addon/bootstrap.js')}\nuninstall`, {
+    ADDON_UNINSTALL: 6,
+    Services: {
+      prefs: {
+        prefHasUserValue: key => Object.hasOwn(prefs, key),
+        clearUserPref: key => delete prefs[key],
+      },
+    },
+  })
+  bootstrap({}, 4)
+  assert.ok(prefs[reminder])
+  bootstrap({}, 6)
+  assert.equal(prefs[reminder], undefined)
+  assert.equal(prefs['sync.storage.url'], 'dav.jianguoyun.com/dav')
+})
+
+it('defers an account reminder until the current WebDAV setup finishes', async () => {
+  const { context, nodes, prefs, prompts, open, show } = setup()
+  const pending = Promise.withResolvers()
+  let requests = 0
+  context.Zotero.HTTP.request = async () => {
+    requests++
+    return meteringResponse({ ...free, free_up_rate: requests === 1 ? 1 : 0 })
+  }
+  context.Zotero.Sync.Storage.Local.resetAllSyncStates = () => pending.promise
+  context.choice = 0
+  await open()
+  await show()
+  assert.deepEqual(prompts, [])
+  const saving = nodes.configure.command()
+  await setImmediate()
+  assert.equal(prefs['sync.storage.protocol'], 'webdav')
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(prompts.length, 1)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upload-full/)
+  context.choice = 1
+  pending.resolve()
+  await saving
+  await setImmediate()
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1], /meter-reminder-impact/)
+  assert.equal(requests, 2)
+})
 
 it('refreshes SSO usage on a timer even with storage disabled and never on pane showing', async () => {
   const { context, prefs, nodes, open, show, writes } = setup()

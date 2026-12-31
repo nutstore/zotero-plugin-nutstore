@@ -29,6 +29,8 @@ export type FluentMessageId =
   | 'meter-purchase'
   | 'meter-reauthorize'
   | 'meter-reauthorize-description'
+  | 'meter-reminder-dismiss'
+  | 'meter-reminder-impact'
   | 'meter-renew'
   | 'meter-reset'
   | 'meter-storage'

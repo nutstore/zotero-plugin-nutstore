@@ -68,6 +68,7 @@ function uninstall(data, reason) {
     "nutstore-sso-token",
     "nutstore-webdav-force-set",
     "nutstore-env-mode",
+    "metering-reminders",
   ];
 
   for (const key of pluginPrefs) {

@@ -1,7 +1,6 @@
 import type { MeteringState } from './metering'
 import { getString } from '../utils/locale'
-
-const pricingURL = 'https://www.jianguoyun.com/s/pricing?utm_campaign=TR_UQbXchxp&utm_content=&utm_medium=%E5%9D%9A%E6%9E%9C%E4%BA%91&utm_source=CH_bp5O3GDt&utm_term='
+import { getAccountWarning } from './metering-warning'
 
 function bytes(value: bigint) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
@@ -73,25 +72,12 @@ export function renderUsage(container: Element, state: MeteringState | undefined
     meter(getString('meter-upload'), up)
     meter(getString('meter-download'), down)
     add(container, 'nutstore-meter-note', getString('meter-reset', { args: { date: estimatedDate(reset, data.updated) } }))
-    if (!error && (up.full || down.full)) {
-      const title = up.full && down.full ? 'meter-both-full' : up.full ? 'meter-upload-full' : 'meter-download-full'
-      warning(getString(title), getString('meter-wait'), { label: getString('meter-upgrade'), run: () => Zotero.launchURL(pricingURL) })
-    }
   }
   else if (data?.kind === 'paid') {
     const { team, storage, expires } = data
     meter(getString(team ? 'meter-personal' : 'meter-storage'), storage)
     if (expires !== null)
       add(container, 'nutstore-meter-note', getString('meter-expires', { args: { date: estimatedDate(expires, data.updated) } }))
-    const action = team ? undefined : { label: getString('meter-purchase'), run: () => Zotero.launchURL(pricingURL) }
-    if (!error && expires === null) {
-      const renewal = getString(team ? 'meter-team-renew' : 'meter-renew')
-      const exhausted = getString(team ? 'meter-personal-full-also' : 'meter-storage-full-also')
-      warning(getString('meter-expired'), storage.full ? `${exhausted} ${renewal}` : renewal, action)
-    }
-    else if (!error && storage.full) {
-      warning(getString('meter-full'), getString(team ? 'meter-team-clean' : 'meter-clean'), action)
-    }
   }
 
   if (error === 'meter-unauthorized') {
@@ -110,13 +96,14 @@ export function renderUsage(container: Element, state: MeteringState | undefined
   else if (error) {
     warning(getString(data ? error : 'meter-unavailable-initial'))
   }
-  else if (data?.kind === 'frozen') {
-    warning(getString('meter-frozen'), getString('meter-frozen-description'), {
-      label: getString('meter-open-website'),
-      run: () => Zotero.launchURL('https://www.jianguoyun.com/'),
-    })
-  }
   else if (!data) {
     add(container, 'nutstore-meter-note', getString('meter-loading'))
+  }
+  else {
+    const accountWarning = getAccountWarning(data)
+    if (accountWarning) {
+      const { title, description, action } = accountWarning
+      warning(title, description, action && { label: action.label, run: () => Zotero.launchURL(action.url) })
+    }
   }
 }

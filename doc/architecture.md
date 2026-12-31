@@ -73,6 +73,38 @@ user starts setup. This picks up a changed port or password even if the pane
 has stayed open. If the file becomes unavailable, reopening the pane retries
 the read without switching modes.
 
+## Account checks and reminders
+
+In standard mode, the [metering service](../src/modules/metering.ts) checks the
+signed-in Nutstore account at startup or after authorization. It schedules the
+next check with a single timer after the current request finishes.
+
+| Query result | Next check |
+| --- | --- |
+| Successful account response | In 2 hours |
+| Connection failure or timeout | In 1 minute |
+| HTTP 503 | After the number of seconds in `Retry-After`, or in 1 minute if the header is missing or invalid |
+| HTTP 401 | Paused until the next successful sign-in, which triggers an immediate check |
+| Other HTTP errors or invalid account data | In 2 hours |
+
+The [dashboard](../src/modules/metering-view.ts) and
+[native Zotero reminder](../src/modules/metering-reminder.ts) share
+[account warning text and actions](../src/modules/metering-warning.ts).
+An automatic reminder requires a successful response confirming an account
+restriction and enabled **My Library** attachment syncing through HTTPS
+Nutstore WebDAV with the same username. The query finishes and schedules its
+next check before the reminder task runs. That task checks the current account
+and sync settings locally. It waits for WebDAV setup to finish and skips
+reminders while another reminder is open. Query and authorization errors
+appear in the dashboard.
+
+The plugin stores the time of the last reminder per account in the Zotero
+profile. A continuing restriction can trigger at most one reminder per
+account every 72 hours. After 72 hours, the next successful check that
+confirms a restriction can trigger another reminder. Closing a reminder
+leaves the next decision to the next query. Only a successful response showing
+a healthy account clears the record.
+
 ## Writing to Zotero
 
 The [shared confirmation flow](../src/modules/webdav.ts) displays the account

@@ -5,6 +5,7 @@ import { getPrefWin } from '../utils/prefs'
 import { forgetCachedCredentials } from '../utils/sso'
 import { isSyncStorageEnabled } from '../utils/ztoolkit'
 import { getMetering, isMeteringConfigurationBlocked, startMetering, stopMetering } from './metering'
+import { updateMeteringReminder } from './metering-reminder'
 import { renderUsage } from './metering-view'
 import { getSsoConfig, login, logout } from './nutstore-sso'
 import { registerNutstoreSSOProtocol } from './protocol'
@@ -18,11 +19,11 @@ let authorizationRevision = 0
 export async function initPreferences() {
   enhanced = Boolean(await getEnhancedConfig())
   if (!enhanced) {
-    startMetering(refreshMetering)
+    startMetering(onMeteringChange)
     registerNutstoreSSOProtocol(async () => {
       authorizationRevision++
       const reauthorizing = isMeteringConfigurationBlocked()
-      startMetering(refreshMetering, reauthorizing)
+      startMetering(onMeteringChange, reauthorizing)
       if (reauthorizing) {
         refreshMetering()
         const win = getPrefWin()
@@ -78,6 +79,23 @@ function refreshMetering() {
       void login(win)
   })
   updateButtons()
+}
+
+function onMeteringChange() {
+  refreshMetering()
+  checkMeteringReminder()
+}
+
+function checkMeteringReminder() {
+  const state = getMetering()
+  if (!state)
+    return
+  try {
+    updateMeteringReminder(state, getMetering, () => !activeSetup)
+  }
+  catch {
+    ztoolkit.log('[Nutstore] Could not show account reminder')
+  }
 }
 
 function renderAccount(win: Window, username?: string) {
@@ -205,5 +223,6 @@ async function configureNutstoreWebdav() {
   finally {
     activeSetup = undefined
     updateButtons()
+    checkMeteringReminder()
   }
 }

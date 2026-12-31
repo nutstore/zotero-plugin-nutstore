@@ -79,8 +79,8 @@ let generation = 0
 let cancel: (() => void) | undefined
 let verifyingAuthorization = false
 
-export function getMetering(username: string) {
-  return state?.username === username ? state : undefined
+export function getMetering(username?: string) {
+  return username === undefined || state?.username === username ? state : undefined
 }
 
 export function isMeteringConfigurationBlocked() {
