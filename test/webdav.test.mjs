@@ -90,13 +90,25 @@ function setup(client) {
   }
   const config = JSON.parse(read('../package.json')).config
   const context = {
-    addon: { data: { config } },
+    addon: { data: { config, env: 'production' } },
+    ChromeUtils: { importESModule: () => context.Zotero },
+    TextEncoder,
+    btoa,
+    credentials: { username: 'sso@example.com', password: 'sso-password' },
     rootURI: '',
     ztoolkit: { getGlobal: () => ({ getDir: () => ({ path: 'home' }) }) },
     PathUtils: { join: () => 'appsettings.json' },
     IOUtils: { readJSON: async () => client },
     Zotero: {
       isWin: true,
+      locale: 'en-US',
+      setTimeout(fn, ms) {
+        context.timer = { fn, ms }
+        return 1
+      },
+      clearTimeout() { context.timer = undefined },
+      HTTP: { request: async () => ({ status: 503, getResponseHeader: () => null }) },
+      launchURL(url) { context.launchedURL = url },
       PreferencePanes: { register() {} },
       Prompt: {
         confirm({ text }) {
@@ -122,12 +134,16 @@ function setup(client) {
 
   // Load the actual pane, file reader and storage writer with isolated host APIs.
   const imports = {
-    './protocol': { registerNutstoreSSOProtocol() {} },
+    './protocol': { registerNutstoreSSOProtocol(fn) { context.authorized = fn } },
+    '../utils/sso-pkce': { ssoEndpoint: 'test' },
+    '../utils/sso-credentials': { readSsoCredentials: () => context.credentials },
     '../../package.json': { config },
     '../utils/locale': { getString: (key, options) => options?.args.username ?? key },
     '../utils/ztoolkit': { isSyncStorageEnabled: () => prefs['sync.storage.enabled'] },
     '../utils/sso': {
-      findSavedCredentials: () => ({ username: 'sso@example.com', password: 'sso-password' }),
+      findSavedCredentials: () => context.credentials,
+      launchOAuthUrl() { context.loginAttempts = (context.loginAttempts ?? 0) + 1 },
+      clearSavedCredentials() { context.credentials = undefined },
       forgetCachedCredentials() {},
     },
   }
@@ -137,11 +153,34 @@ function setup(client) {
   imports['../utils/zotero-webdav'] = load('utils/zotero-webdav')
   imports['../utils/enhanced-config'] = load('utils/enhanced-config')
   imports['./nutstore-sso'] = load('modules/nutstore-sso')
+  imports['./metering'] = load('modules/metering')
+  imports['./metering-view'] = load('modules/metering-view')
   imports['./webdav'] = load('modules/webdav')
   const ui = load('modules/preference')
   const nodes = {}
+  const doc = {
+    getElementById: id => nodes[id.slice(config.addonRef.length + 1)],
+    createElementNS: (_, tag) => ({
+      tag,
+      style: {},
+      children: [],
+      append(node) { this.children.push(node) },
+      replaceChildren() { this.children = [] },
+      querySelector(selector) {
+        for (const child of this.children) {
+          const match = child.className === selector.slice(1) ? child : child.querySelector(selector)
+          if (match)
+            return match
+        }
+        return null
+      },
+      addEventListener(key, fn) { this[key] = fn },
+    }),
+  }
   for (const [, id] of read('../addon/content/preferences.xhtml').matchAll(/id="__addonRef__-([^"]+)"/g)) {
     nodes[id] = {
+      ...doc.createElementNS(null, id),
+      ownerDocument: doc,
       setAttribute(key, value) { this[key] = value },
       removeAttribute(key) { delete this[key] },
       addEventListener(key, fn) { this[key] = fn },
@@ -149,7 +188,7 @@ function setup(client) {
   }
   const pane = new EventTarget()
   const win = {
-    document: { getElementById: id => nodes[id.slice(config.addonRef.length + 1)] },
+    document: doc,
     setTimeout() {},
   }
   return {
@@ -334,12 +373,24 @@ it('blocks SSO account switching until setup finishes, including across pane ref
   await setImmediate()
   assert.equal(nodes['sso-logout'].disabled, 'true')
   assert.equal(nodes['sso-login'].disabled, 'true')
+  context.Zotero.HTTP.request = async () => ({ status: 401 })
+  context.timer.fn()
+  await setImmediate()
+  let reauthorize = nodes.metering.querySelector('.nutstore-reauthorize')
+  assert.equal(reauthorize.disabled, true)
+  reauthorize.click()
+  assert.equal(context.loginAttempts, undefined)
   await show()
   assert.equal(nodes['sso-logout'].disabled, 'true')
+  reauthorize = nodes.metering.querySelector('.nutstore-reauthorize')
+  assert.equal(reauthorize.disabled, true)
   pending.resolve()
   await saving
   assert.equal(nodes['sso-logout'].disabled, undefined)
   assert.equal(nodes['sso-login'].disabled, undefined)
+  assert.equal(reauthorize.disabled, false)
+  reauthorize.click()
+  assert.equal(context.loginAttempts, 1)
 })
 
 it('rejects desktop URLs that become empty before prompting or writing preferences', async () => {
@@ -435,4 +486,242 @@ it('finishing a save respects the latest unavailable state', async () => {
   context.IOUtils.readJSON = async () => client
   await show()
   assert.equal(nodes.configure.disabled, undefined)
+})
+
+function meteringResponse(fields) {
+  const namespaceURI = 'http://ns.jianguoyun.com'
+  return {
+    status: 200,
+    responseXML: {
+      documentElement: { namespaceURI, localName: 'user' },
+      getElementsByTagNameNS(ns, key) {
+        return ns === namespaceURI && key in fields ? [{ textContent: String(fields[key]) }] : []
+      },
+    },
+  }
+}
+
+const free = {
+  account_state: 'free',
+  used_up_rate: 1073741824,
+  free_up_rate: 0,
+  used_down_rate: 0,
+  free_down_rate: 3221225472,
+  rate_reset_left_ms: 604800000,
+}
+
+it('refreshes SSO usage on a timer even with storage disabled and never on pane showing', async () => {
+  const { context, prefs, nodes, open, show, writes } = setup()
+  prefs['sync.storage.enabled'] = false
+  const calls = []
+  const responses = [
+    meteringResponse(free),
+    { status: 503, getResponseHeader: header => header === 'Retry-After' ? '723' : null },
+    { status: 503, getResponseHeader: () => null },
+    { status: 503, getResponseHeader: () => 'invalid' },
+    meteringResponse(free),
+    { status: 500 },
+  ]
+  context.Zotero.HTTP.request = async (...args) => {
+    calls.push(args)
+    return responses.shift()
+  }
+  await open()
+  await show()
+  await show()
+  assert.equal(calls.length, 1)
+  const [method, url, options] = calls[0]
+  assert.equal(method, 'GET')
+  assert.equal(url, 'https://dav.jianguoyun.com/nsdav/getMetering')
+  assert.equal(options.headers.Authorization, `Basic ${btoa('sso@example.com:sso-password')}`)
+  assert.equal(options.followRedirects, false)
+  assert.equal(context.timer.ms, 7200000)
+  assert.equal(nodes['sync-card'].hidden, undefined)
+  assert.equal(nodes.configure.hidden, 'true')
+  assert.equal(nodes.plan.textContent, 'plan-free')
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upload-full/)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upgrade/)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(calls.length, 2)
+  assert.equal(nodes.plan.textContent, 'plan-free')
+  assert.match(JSON.stringify(nodes.metering.children), /meter-busy/)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-last-result/)
+  assert.doesNotMatch(JSON.stringify(nodes.metering.children), /meter-upload-full|meter-upgrade/)
+  assert.equal(context.timer.ms, 723000)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(context.timer.ms, 60000)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(context.timer.ms, 60000)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(context.timer.ms, 7200000)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upload-full/)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(context.timer.ms, 7200000)
+  assert.equal(calls.length, 6)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-unavailable/)
+  context.choice = 0
+  nodes['sso-logout'].command()
+  await setImmediate()
+  assert.equal(context.timer, undefined)
+  assert.equal(nodes.metering.children.length, 0)
+  assert.equal(nodes['sync-card'].hidden, 'true')
+  assert.deepEqual(writes, [])
+})
+
+it('retries connection errors and timeouts every minute until a response arrives', async () => {
+  const { context, nodes, open, show } = setup()
+  const responses = [
+    () => { throw new Error('Connection failed') },
+    () => { throw new Error('Request timed out') },
+    () => ({ status: 0 }),
+    () => meteringResponse(free),
+    () => meteringResponse({ ...free, free_up_rate: '' }),
+  ]
+  context.Zotero.HTTP.request = async () => responses.shift()()
+
+  await open()
+  await show()
+  assert.match(JSON.stringify(nodes.metering.children), /meter-unavailable-initial/)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    assert.equal(context.timer.ms, 60000)
+    context.timer.fn()
+    await setImmediate()
+  }
+  assert.equal(nodes.plan.textContent, 'plan-free')
+  assert.equal(context.timer.ms, 7200000)
+  context.timer.fn()
+  await setImmediate()
+  assert.match(JSON.stringify(nodes.metering.children), /meter-last-result/)
+  assert.equal(context.timer.ms, 7200000)
+  assert.equal(responses.length, 0)
+})
+
+it('ignores a late response from the previous login and stops polling on 401', async () => {
+  const { context, nodes, open, show, prompts, writes } = setup()
+  const pending = Promise.withResolvers()
+  context.Zotero.HTTP.request = () => pending.promise
+  await open()
+  await show()
+  assert.match(JSON.stringify(nodes.metering.children), /meter-loading/)
+  context.credentials = { username: 'team@example.com', password: 'new' }
+  context.Zotero.HTTP.request = async () => meteringResponse({
+    account_state: 'preminum_team_edition',
+    expire_time: 0,
+    used_storage: 500,
+    storage_quota: 400,
+  })
+  await context.authorized()
+  pending.resolve(meteringResponse(free))
+  await setImmediate()
+  assert.equal(nodes.plan.textContent, 'plan-team-premium')
+  const content = JSON.stringify(nodes.metering.children)
+  assert.match(content, /meter-personal/)
+  assert.match(content, /meter-personal-full-also/)
+  assert.match(content, /meter-team-renew/)
+  assert.doesNotMatch(content, /meter-purchase/)
+  context.Zotero.HTTP.request = async () => ({ status: 401 })
+  const timer = context.timer
+  context.timer = undefined
+  timer.fn()
+  await setImmediate()
+  assert.equal(context.timer, undefined)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-unauthorized/)
+  assert.equal(nodes.plan.hidden, 'true')
+  assert.equal(nodes.configure.disabled, 'true')
+  const reauthorize = nodes.metering.children[0].children.find(node => node.tag === 'button')
+  assert.equal(reauthorize.textContent, 'meter-reauthorize')
+  reauthorize.click()
+  assert.equal(context.loginAttempts, 1)
+  assert.equal(context.timer, undefined)
+  const renewed = Promise.withResolvers()
+  let renewedRequests = 0
+  context.credentials = { username: 'renewed@example.com', password: 'renewed-password' }
+  context.Zotero.HTTP.request = () => {
+    renewedRequests++
+    return renewed.promise
+  }
+  await context.authorized()
+  assert.equal(renewedRequests, 1)
+  assert.equal(nodes.username.textContent, 'renewed@example.com')
+  assert.equal(nodes.configure.disabled, 'true')
+  assert.match(JSON.stringify(nodes.metering.children), /meter-loading/)
+  renewed.resolve({ status: 503, getResponseHeader: () => '10' })
+  await setImmediate()
+  assert.equal(context.timer.ms, 10000)
+  assert.equal(nodes.configure.disabled, 'true')
+  assert.match(JSON.stringify(nodes.metering.children), /meter-busy/)
+  context.Zotero.HTTP.request = async () => meteringResponse(free)
+  context.timer.fn()
+  await setImmediate()
+  assert.equal(context.timer.ms, 7200000)
+  assert.equal(nodes.configure.disabled, undefined)
+  assert.equal(nodes.plan.textContent, 'plan-free')
+  assert.equal(prompts.length, 1)
+  assert.deepEqual(writes, [])
+})
+
+it('skips enhanced and signed-out sessions and starts on authorization', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  for (const enhanced of [true, false]) {
+    const { context, nodes, open, show } = setup(enhanced ? client : null)
+    let calls = 0
+    if (!enhanced)
+      context.credentials = undefined
+    context.Zotero.HTTP.request = async () => {
+      calls++
+      return meteringResponse({ account_state: 'frozen', expire_time: 0 })
+    }
+    await open()
+    await show()
+    assert.equal(calls, 0)
+    assert.equal(context.timer, undefined)
+    if (!enhanced) {
+      context.credentials = { username: 'new@example.com', password: 'new' }
+      await context.authorized()
+      await setImmediate()
+      assert.equal(calls, 1)
+      assert.equal(nodes.plan.textContent, 'plan-frozen')
+      assert.match(JSON.stringify(nodes.metering.children), /meter-frozen/)
+      nodes.metering.children[0].children.find(node => node.tag === 'button').click()
+      assert.equal(context.launchedURL, 'https://www.jianguoyun.com/')
+    }
+  }
+})
+
+it('uses relative milliseconds, handles over-quota accounts and rejects incomplete XML', () => {
+  const { parseMetering } = loadModule('modules/metering', { ChromeUtils: { importESModule: () => ({}) } }, {})
+  const parse = fields => parseMetering(meteringResponse(fields).responseXML, 123)
+  assert.equal(parse(free).reset, 604800123)
+  assert.equal(parse(free).down.full, false)
+  const paid = parse({ account_state: 'standard_pro_edition', expire_time: 2592000000, storage_quota: 107374182400, used_storage: 109000000000 })
+  assert.equal(paid.storage.full, true)
+  assert.equal(paid.expires, 2592000123)
+  assert.equal(paid.team, false)
+  const zeroQuota = parse({ account_state: 'standard_pro_edition', expire_time: 1, storage_quota: 0, used_storage: '9223372036854775807' })
+  assert.equal(zeroQuota.storage.full, true)
+  assert.equal(zeroQuota.storage.used, 9223372036854775807n)
+  assert.throws(() => parse({ ...free, free_up_rate: '' }))
+  assert.throws(() => parse({ ...free, used_down_rate: -1 }))
+  assert.throws(() => parse({ account_state: 'unknown' }))
+})
+
+it('uses the production DAV service for both SSO operations in development builds', async () => {
+  const { context, prefs, nodes, open, show } = setup()
+  context.addon.data.env = 'development'
+  context.choice = 0
+  const urls = []
+  context.Zotero.HTTP.request = async (_, url) => {
+    urls.push(url)
+    return meteringResponse(free)
+  }
+  await open()
+  await show()
+  await nodes.configure.command()
+  assert.deepEqual(urls, ['https://dav.jianguoyun.com/nsdav/getMetering'])
+  assert.equal(prefs['sync.storage.url'], 'dav.jianguoyun.com/dav')
 })

@@ -1,6 +1,8 @@
 import { getString } from '../utils/locale'
 import { clearSavedCredentials, findSavedCredentials, launchOAuthUrl } from '../utils/sso'
 
+export const davHost = 'dav.jianguoyun.com'
+
 let nextLoginAt = 0
 
 export async function getSsoConfig() {
@@ -8,7 +10,7 @@ export async function getSsoConfig() {
   if (!credentials)
     return
 
-  const url = addon.data.env === 'development' ? 'dav-demo.jianguoyun.com/dav' : 'dav.jianguoyun.com/dav'
+  const url = `${davHost}/dav`
   return { scheme: 'https', url, ...credentials }
 }
 
