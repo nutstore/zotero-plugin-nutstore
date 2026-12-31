@@ -4,9 +4,12 @@
   <html:link rel="stylesheet"
              type="text/css"
              href="chrome://__addonRef__/content/css/output.css" />
+  <html:link rel="stylesheet"
+             type="text/css"
+             href="chrome://__addonRef__/content/css/preferences.css" />
 </head>
 
-<groupbox onload="Zotero.__addonInstance__.hooks.onPrefsEvent('load', { window });">
+<groupbox onload="Zotero.__addonInstance__.hooks.onPrefsLoad(window, this);">
   <groupbox id="__addonRef__-disabled-storage-warning-groupbox">
     <hbox id="__addonRef__-disabled-storage-warning-container"
           class="mb-4">
@@ -38,97 +41,35 @@
     </vbox>
   </groupbox>
 
-
-  <groupbox id="__addonRef__-sso-groupbox"
-            class="hidden">
-    <groupbox id="__addonRef__-sso-unauthorized-container">
-      <hbox id="__addonRef__-sso-unauthorized-warning-container"
-            class="mb-6">
-        <p data-l10n-id="pref-sso-unauthorized-warning"
-           class="py-1 px-2 rounded-full bg-primary ">
-        </p>
-      </hbox>
-      <hbox align="center">
-        <button id="__addonRef__-sso-login"
-                data-l10n-id="pref-sso-login-button"></button>
-      </hbox>
-    </groupbox>
-    <groupbox id="__addonRef__-sso-authorized-container">
-      <hbox id="__addonRef__-sso-authorized-tip-container">
-        <p data-l10n-id="pref-sso-authorized-tip"
-           class="py-1 px-2 rounded-full bg-primary ">
-        </p>
-      </hbox>
-      <label>
-        <html:h2 data-l10n-id="pref-sso-title"></html:h2>
-      </label>
-
-      <vbox>
-        <hbox class="flex gap-1 mt-1 items-center mb-2">
-          <label id="__addonRef__-sso-username"
-                 data-l10n-id="pref-sso-username-label"
-                 data-l10n-args="{ 'username': 'username' }"
-                 class="text-gray-600"></label>
-        </hbox>
-        <vbox class="mb-6">
+  <groupbox id="__addonRef__-sync-card" hidden="true">
+    <html:div class="nutstore-sync">
+      <html:img class="nutstore-logo" alt="" src="chrome://__addonRef__/content/icons/favicon.png"/>
+      <html:div class="nutstore-content">
+        <vbox id="__addonRef__-sign-in" hidden="true">
+          <html:div class="nutstore-detail" data-l10n-id="pref-sso-intro"/>
           <hbox>
-            <button id="__addonRef__-sso-logout"
-                    data-l10n-id="pref-sso-logout-button"></button>
+            <button id="__addonRef__-sso-login" class="nutstore-primary" data-l10n-id="pref-sso-login-button"/>
           </hbox>
         </vbox>
-
-        <html:div id="__addonRef__-nutstore-webdav-setting-container">
-          <hbox class="flex gap-1 mt-1 items-center mb-2">
-            <hbox class="flex items-center text-gray-600"
-                  id="__addonRef__-current-nutstore-webdav-success-container"
-                  hidden="true">
-              <label id="__addonRef__-current-nutstore-webdav-success"
-                     data-l10n-id="pref-current-nutstore-webdav-success"></label>
-            </hbox>
-            <hbox class="flex items-center text-gray-600"
-                  id="__addonRef__-current-nutstore-webdav-error-container">
-              <label id="__addonRef__-current-nutstore-webdav-error"
-                     data-l10n-id="pref-current-nutstore-webdav-error"></label>
-            </hbox>
+        <vbox id="__addonRef__-setup" hidden="true">
+          <html:div id="__addonRef__-account" class="nutstore-account">
+            <html:div>
+              <html:span class="nutstore-account-label" data-l10n-id="pref-account-label"/>
+              <html:span id="__addonRef__-username" dir="auto"/>
+            </html:div>
+            <button id="__addonRef__-sso-logout" data-l10n-id="pref-sso-logout-button"/>
+          </html:div>
+          <html:div id="__addonRef__-client-unavailable" class="nutstore-detail"
+                    data-l10n-id="pref-client-unavailable" hidden="true"/>
+          <hbox class="nutstore-actions" align="center">
+            <button id="__addonRef__-configure" class="nutstore-primary" data-l10n-id="pref-configure-button"/>
+            <html:span id="__addonRef__-success" class="nutstore-success" role="status"
+                       data-l10n-id="pref-success" hidden="true"/>
           </hbox>
-          <vbox>
-            <hbox>
-              <button id="__addonRef__-force-fix-nutstore-webdav-button"
-                      data-l10n-id="pref-force-fix-nutstore-webdav-button"></button>
-            </hbox>
-          </vbox>
-        </html:div>
-      </vbox>
-    </groupbox>
-
-  </groupbox>
-
-  <groupbox id="__addonRef__-enhanced-webdav-groupbox"
-            class="hidden">
-    <hbox id="__addonRef__-enhanced-webdav-authorized-tip-container">
-      <p data-l10n-id="pref-enhanced-webdav-authorized-tip"
-         class="py-1 px-2 rounded-full bg-primary ">
-      </p>
-    </hbox>
-    <label>
-      <html:div data-l10n-id="pref-sso-title"
-                class="mt-6 font-semibold text-[14px]"></html:div>
-    </label>
-    <vbox id="__addonRef__-enhanced-webdav-container">
-      <hbox class="flex gap-1 mt-4 items-center text-gray-600">
-        <label id="__addonRef__-enhanced-webdav-username"
-               data-l10n-id="pref-enhanced-webdav-username-label"
-               data-l10n-args="{ 'username': 'username' }"></label>
-      </hbox>
-      <hbox class="flex gap-1 mt-5 items-center">
-        <button id="__addonRef__-enhanced-webdav-server-verify-button"
-                data-l10n-id="pref-enhanced-webdav-server-verify-button"></button>
-        <button id="__addonRef__-enhanced-webdav-server-verify-abort-button"
-                label="Stop"
-                class="hidden" />
-        <button id="__addonRef__-enhanced-webdav-server-fix-button"
-                data-l10n-id="pref-enhanced-webdav-server-fix-button"></button>
-      </hbox>
-    </vbox>
+          <html:div id="__addonRef__-client-tip" class="nutstore-client-tip"
+                    data-l10n-id="pref-client-tip" hidden="true"/>
+        </vbox>
+      </html:div>
+    </html:div>
   </groupbox>
 </groupbox>

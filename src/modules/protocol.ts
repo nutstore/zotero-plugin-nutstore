@@ -1,27 +1,19 @@
 import type { ProtocolExtension } from '../utils/protocol'
 import { getString } from '../utils/locale'
 import { registerCustomProtocolPath, unregisterCustomProtocolPath } from '../utils/protocol'
-import { completeOAuth } from '../utils/sso'
-import { forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { completeOAuth, getSsoLogoutGeneration } from '../utils/sso'
 
-class SSOProtocol implements ProtocolExtension {
-  noContent = true
-  doAction(uri: nsIURI) {
-    void onNutstoreSSOProtocolCall(uri.spec)
-  }
+let registeredSSOProtocol: ProtocolExtension | undefined
 
-  newChannel(uri: nsIURI) {
-    this.doAction(uri)
-  }
-}
-
-let registeredSSOProtocol: SSOProtocol | undefined
-
-export function registerNutstoreSSOProtocol() {
+export function registerNutstoreSSOProtocol(onAuthorized: () => Promise<void>) {
   if (registeredSSOProtocol)
     return
 
-  const protocol = new SSOProtocol()
+  function handle(uri: nsIURI) {
+    void onNutstoreSSOProtocolCall(uri.spec, onAuthorized)
+  }
+
+  const protocol = { noContent: true, doAction: handle, newChannel: handle }
   if (registerCustomProtocolPath('nutstore-sync', protocol)) {
     registeredSSOProtocol = protocol
   }
@@ -38,23 +30,16 @@ export function unregisterNutstoreSSOProtocol() {
   registeredSSOProtocol = undefined
 }
 
-async function onNutstoreSSOProtocolCall(uri: string) {
-  if (await completeOAuth(uri)) {
-    updateNutstoreSSOPerfs()
+async function onNutstoreSSOProtocolCall(uri: string, onAuthorized: () => Promise<void>) {
+  const logoutGeneration = getSsoLogoutGeneration()
+  const result = await completeOAuth(uri)
+  if (result === 'ignored' || logoutGeneration !== getSsoLogoutGeneration())
+    return
 
-    const confirm = Zotero.Prompt.confirm({
-      window: Zotero.getMainWindow(),
-      title: getString('nutstore-webdav'),
-      text: getString('auto-write-nutstore-webdav-text'),
-      button0: getString('auto-write-nutstore-webdav-text-button0'),
-      button1: getString('auto-write-nutstore-webdav-text-button1'),
-    })
-
-    if (confirm === 0) {
-      forceSetNutstoreWebdavPerfs()
-    }
-    else {
-      updateNutstoreSSOPerfs()
-    }
+  if (result !== 'completed') {
+    Zotero.alert(Zotero.getMainWindow(), getString('prefs-title'), getString('sso-login-failed'))
+    return
   }
+
+  await onAuthorized()
 }

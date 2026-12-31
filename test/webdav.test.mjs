@@ -1,0 +1,272 @@
+// Run with node --test test/webdav.test.mjs. No Zotero profile is used.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+// eslint-disable-next-line test/no-import-node-test -- Standalone Node tests run outside the Zotero test harness.
+import { it } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { runInNewContext } from 'node:vm'
+import * as sdk from '@nutstore/sso-js'
+import ts from 'typescript'
+
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+function loadModule(path, context, imports) {
+  const source = ts.transpile(read(`../src/${path}.ts`), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 })
+  const exports = {}
+  runInNewContext(source, { ...context, exports, require: id => imports[id] }, { filename: path })
+  return exports
+}
+
+it('discarding the credential cache invalidates a pending decryption without logging out', async () => {
+  const pending = Promise.withResolvers()
+  let reads = 0
+  const sso = loadModule('utils/sso', {}, {
+    './sso-pkce': {},
+    './sso-credentials': {
+      readSsoCredentials: () => ++reads === 1 ? pending.promise : { username: 'fresh' },
+    },
+  })
+  const generation = sso.getSsoLogoutGeneration()
+  const first = sso.findSavedCredentials()
+  sso.forgetCachedCredentials()
+  pending.resolve({ username: 'stale' })
+  assert.equal(await first, undefined)
+  assert.equal(sso.getSsoLogoutGeneration(), generation)
+  assert.equal((await sso.findSavedCredentials()).username, 'fresh')
+  assert.equal(reads, 2)
+})
+
+it('reports rejected callbacks once per login and accepts the next valid callback', async () => {
+  const alerts = []
+  let protocol
+  let completed = 0
+  let status
+  const context = {
+    Response,
+    ztoolkit: { log() {} },
+    Zotero: {
+      launchURL() {},
+      getMainWindow() {},
+      alert: (_, title, message) => alerts.push(message),
+      HTTP: { request: async () => ({ status, response: { username: 'demo', userid: '1', access_token: 'test' } }) },
+    },
+  }
+  const login = loadModule('utils/sso-pkce', context, {
+    '@nutstore/sso-js': { ...sdk, createAuthSession: async () => ({ url: 'https://example.com', verifier: 'test' }) },
+  })
+  const handler = loadModule('modules/protocol', context, {
+    '../utils/locale': { getString: key => key },
+    '../utils/protocol': { registerCustomProtocolPath: (_, value) => (protocol = value) },
+    '../utils/sso': {
+      getSsoLogoutGeneration: () => 0,
+      completeOAuth: uri => login.completePkceLogin(uri, async () => true),
+    },
+  })
+  handler.registerNutstoreSSOProtocol(() => completed++)
+  const callback = token => protocol.doAction({ spec: `zotero://nutstore-sync?token=${token}` })
+  for (const code of [400, 401, 403, 500]) {
+    await login.launchOAuthUrl()
+    status = code
+    callback('old')
+    callback('old')
+    await setImmediate()
+    assert.deepEqual(alerts.splice(0), ['sso-login-failed'])
+    status = 200
+    callback('valid')
+    callback('valid')
+    await setImmediate()
+    assert.deepEqual(alerts, [])
+  }
+  assert.equal(completed, 4)
+})
+
+function setup(client) {
+  const writes = []
+  const prompts = []
+  const prefs = { 'sync.storage.enabled': true }
+  const controller = {
+    clearCachedCredentials() { writes.push('clear') },
+    async setPassword(value) { writes.push(value) },
+  }
+  const config = JSON.parse(read('../package.json')).config
+  const context = {
+    addon: { data: { config } },
+    rootURI: '',
+    ztoolkit: { getGlobal: () => ({ getDir: () => ({ path: 'home' }) }) },
+    PathUtils: { join: () => 'appsettings.json' },
+    IOUtils: { readJSON: async () => client },
+    Zotero: {
+      isWin: true,
+      PreferencePanes: { register() {} },
+      Prompt: {
+        confirm({ text }) {
+          prompts.push(text)
+          return context.choice
+        },
+      },
+      Prefs: {
+        set(key, value) {
+          writes.push(key)
+          prefs[key] = value
+        },
+      },
+      Sync: { Runner: { getStorageController: () => controller } },
+    },
+    choice: 1,
+  }
+
+  // Load the actual pane, file reader and storage writer with isolated host APIs.
+  const imports = {
+    './protocol': { registerNutstoreSSOProtocol() {} },
+    '../../package.json': { config },
+    '../utils/locale': { getString: (key, options) => options?.args.username ?? key },
+    '../utils/ztoolkit': { isSyncStorageEnabled: () => prefs['sync.storage.enabled'] },
+    '../utils/sso': {
+      findSavedCredentials: () => ({ username: 'sso@example.com', password: 'sso-password' }),
+      forgetCachedCredentials() {},
+    },
+  }
+  const load = path => loadModule(path, context, imports)
+  imports['../utils/prefs'] = imports['./prefs'] = load('utils/prefs')
+  imports['./zotero-compat'] = load('utils/zotero-compat')
+  imports['../utils/zotero-webdav'] = load('utils/zotero-webdav')
+  imports['../utils/enhanced-config'] = load('utils/enhanced-config')
+  imports['./nutstore-sso'] = load('modules/nutstore-sso')
+  imports['./webdav'] = load('modules/webdav')
+  const ui = load('modules/preference')
+  const nodes = {}
+  for (const [, id] of read('../addon/content/preferences.xhtml').matchAll(/id="__addonRef__-([^"]+)"/g)) {
+    nodes[id] = {
+      setAttribute(key, value) { this[key] = value },
+      removeAttribute(key) { delete this[key] },
+      addEventListener(key, fn) { this[key] = fn },
+    }
+  }
+  const pane = new EventTarget()
+  const win = {
+    document: { getElementById: id => nodes[id.slice(config.addonRef.length + 1)] },
+    setTimeout() {},
+  }
+  return {
+    context,
+    controller,
+    writes,
+    prompts,
+    prefs,
+    nodes,
+    async open() {
+      await ui.initPreferences()
+      ui.onPrefsLoad(win, pane)
+    },
+    async show() {
+      pane.dispatchEvent(new Event('showing'))
+      await setImmediate()
+    },
+  }
+}
+
+for (const enhanced of [false, true]) {
+  it(`${enhanced ? 'Client' : 'SSO'} writes only once after explicit confirmation`, async () => {
+    const client = enhanced ? JSON.parse(read('./fixtures/enhanced/appsettings.json')) : null
+    const { context, writes, prompts, prefs, nodes, open, show } = setup(client)
+    await open()
+    await show()
+    await show()
+    assert.equal(prompts.length, 0)
+    await nodes.configure.command()
+    assert.equal(prompts.length, 1)
+    assert.deepEqual(writes, [])
+
+    if (client) {
+      client.WebDavServer.Url = '127.0.0.1:9090/dav'
+      client.WebDavServer.Credentials = { Username: 'new@example.com', Password: 'new-password' }
+    }
+    context.choice = 0
+    await Promise.all([nodes.configure.command(), nodes.configure.command()])
+    assert.equal(prompts.length, 2)
+    assert.equal(prompts[1], enhanced ? 'new@example.com' : 'sso@example.com')
+    assert.equal(prefs['sync.storage.username'], prompts[1])
+    assert.equal(prefs['sync.storage.url'], enhanced ? '127.0.0.1:9090/dav' : 'dav.jianguoyun.com/dav')
+    assert.equal(writes.at(-1), enhanced ? 'new-password' : 'sso-password')
+    assert.equal(writes.filter(key => key === 'clear').length, 1)
+    assert.equal(nodes.configure.disabled, undefined)
+  })
+}
+
+it('invalid client settings cannot reuse old credentials and recover on showing', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { open, show, nodes, writes, prompts } = setup(client)
+  await open()
+  await show()
+  client.WebDavServer.Credentials.Password = ''
+  await nodes.configure.command()
+  assert.equal(nodes.username.textContent, '')
+  assert.equal(nodes.configure.disabled, 'true')
+  assert.equal(nodes['client-unavailable'].hidden, undefined)
+  client.WebDavServer.Credentials.Password = 'replacement'
+  await show()
+  assert.equal(nodes.configure.disabled, undefined)
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(writes, [])
+})
+
+it('ignores a stale showing result after a newer click finds no configuration', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { open, show, nodes, context, prompts, writes } = setup(client)
+  await open()
+  await show()
+  const pending = Promise.withResolvers()
+  context.IOUtils.readJSON = () => pending.promise
+  await show()
+  context.IOUtils.readJSON = async () => null
+  await nodes.configure.command()
+  pending.resolve(client)
+  await setImmediate()
+  assert.equal(nodes.username.textContent, '')
+  assert.equal(nodes.configure.disabled, 'true')
+  assert.equal(nodes['client-unavailable'].hidden, undefined)
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(writes, [])
+})
+
+it('showing the pane during a client read keeps the active configuration request', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { open, show, nodes, context, prompts, writes } = setup(client)
+  await open()
+  await show()
+  const pending = Promise.withResolvers()
+  context.IOUtils.readJSON = () => pending.promise
+  context.choice = 0
+  const configuring = nodes.configure.command()
+  await show()
+  assert.equal(nodes.configure.disabled, 'true')
+  pending.resolve(client)
+  await configuring
+  await setImmediate()
+  assert.deepEqual(prompts, [client.WebDavServer.Credentials.Username])
+  assert.equal(writes.filter(key => key === 'clear').length, 1)
+  assert.equal(nodes.configure.disabled, undefined)
+  assert.equal(nodes.success.hidden, undefined)
+})
+
+it('finishing a save respects the latest unavailable state', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { open, show, nodes, context, controller } = setup(client)
+  await open()
+  await show()
+  const pending = Promise.withResolvers()
+  controller.setPassword = () => pending.promise
+  context.choice = 0
+  const saving = nodes.configure.command()
+  await setImmediate()
+  context.IOUtils.readJSON = async () => null
+  await show()
+  pending.resolve()
+  await saving
+  assert.equal(nodes['client-unavailable'].hidden, undefined)
+  assert.equal(nodes.configure.disabled, 'true')
+  assert.equal(nodes.success.hidden, 'true')
+  context.IOUtils.readJSON = async () => client
+  await show()
+  assert.equal(nodes.configure.disabled, undefined)
+})

@@ -1,124 +1,151 @@
-import { updateNutstorePerfs } from '.'
 import { config } from '../../package.json'
 import { getEnhancedConfig } from '../utils/enhanced-config'
 import { getString } from '../utils/locale'
-import { getPrefWin, setPref } from '../utils/prefs'
-import { clearSavedCredentials, launchOAuthUrl } from '../utils/sso'
-import { handleClickEnhancedWebdavServerFixButton, handleClickEnhancedWebdavServerVerifyButton } from './enhanced-webdav'
-import { clearNutstoreWebdavPerfs, forceSetNutstoreWebdavPerfs, updateNutstoreSSOPerfs } from './nutstore-sso'
+import { getPrefWin } from '../utils/prefs'
+import { forgetCachedCredentials } from '../utils/sso'
+import { isSyncStorageEnabled } from '../utils/ztoolkit'
+import { getSsoConfig, login, logout } from './nutstore-sso'
+import { registerNutstoreSSOProtocol } from './protocol'
+import { confirmAndSave } from './webdav'
 
-export function registerPrefs() {
+let enhanced = false
+let activeSetup: { readingFor?: Window } | undefined
+let viewRevision = 0
+
+export async function initPreferences() {
+  enhanced = Boolean(await getEnhancedConfig())
+  if (!enhanced)
+    registerNutstoreSSOProtocol(configureNutstoreWebdav)
+
   Zotero.PreferencePanes.register({
     pluginID: addon.data.config.addonID,
     src: `${rootURI}content/preferences.xhtml`,
     label: getString('prefs-title'),
-    image: `chrome://${addon.data.config.addonRef}/content/icons/favicon.png`,
-  })
-
-  initNutstoreEnvMode()
-}
-
-export async function registerPrefsScripts(_window: Window) {
-  // This function is called when the prefs window is opened
-  // See addon/content/preferences.xhtml onpaneload
-  if (!addon.data.prefs) {
-    addon.data.prefs = {
-      window: _window,
-    }
-  }
-  else {
-    addon.data.prefs.window = _window
-  }
-
-  updatePrefsUI()
-  bindPrefEvents()
-}
-
-export function registerPerfObserver() {
-  const syncPerfIDS = [
-    Zotero.Prefs.registerObserver('sync.storage.enabled', updateNutstoreSSOPerfs),
-    Zotero.Prefs.registerObserver('sync.storage.protocol', updateNutstoreSSOPerfs),
-    Zotero.Prefs.registerObserver('sync.storage.scheme', updateNutstoreSSOPerfs),
-    Zotero.Prefs.registerObserver('sync.storage.username', updateNutstoreSSOPerfs),
-    Zotero.Prefs.registerObserver('sync.storage.url', updateNutstoreSSOPerfs),
-  ]
-
-  const unregisterNotifier = Zotero.Notifier.registerObserver({
-    notify: () => {
-      updateNutstorePerfs()
-    },
-  }, ['api-key'])
-
-  Zotero.addShutdownListener(() => {
-    syncPerfIDS.forEach(id => Zotero.Prefs.unregisterObserver(id))
-    Zotero.Notifier.unregisterObserver(unregisterNotifier)
+    image: `chrome://${config.addonRef}/content/icons/favicon.png`,
   })
 }
 
-async function updatePrefsUI() {
-  // You can initialize some UI elements on prefs window
-  // with addon.data.prefs.window.document
-  // Or bind some events to the elements
-  const renderLock = ztoolkit.getGlobal('Zotero').Promise.defer()
-  if (addon.data.prefs?.window == null)
+function element(win: Window, id: string) {
+  return win.document.getElementById(`${config.addonRef}-${id}`)!
+}
+
+function readSettings() {
+  return enhanced ? getEnhancedConfig() : getSsoConfig()
+}
+
+function setHidden(win: Window, id: string, hidden: boolean) {
+  const node = element(win, id)
+  if (hidden)
+    node.setAttribute('hidden', 'true')
+  else
+    node.removeAttribute('hidden')
+}
+
+function renderAccount(win: Window, username?: string) {
+  const signedOut = !enhanced && !username
+  setHidden(win, 'sign-in', !signedOut)
+  setHidden(win, 'setup', signedOut)
+  setHidden(win, 'account', !username)
+  element(win, 'username').textContent = username ?? ''
+  setHidden(win, 'sso-logout', enhanced)
+  setHidden(win, 'client-unavailable', !enhanced || !!username)
+  setHidden(win, 'client-tip', !enhanced || !username)
+  setHidden(win, 'success', true)
+  updateButton(!!username)
+}
+
+function updateButton(available?: boolean) {
+  const prefs = addon.data.prefs
+  if (!prefs || prefs.window.closed)
     return
-  updateNutstorePerfs()
-  await renderLock.promise
-  ztoolkit.log('Preference table rendered!')
+  if (available !== undefined)
+    prefs.canConfigure = available
+
+  const button = element(prefs.window, 'configure')
+  if (activeSetup || !prefs.canConfigure)
+    button.setAttribute('disabled', 'true')
+  else
+    button.removeAttribute('disabled')
 }
 
-function bindPrefEvents() {
-  const window = getPrefWin()
-  if (window == null)
-    return
-
-  window.document.querySelector(
-    `#${config.addonRef}-sso-login`,
-  )?.addEventListener('command', async () => {
-    launchOAuthUrl()
-  })
-
-  window.document.querySelector(
-    `#${config.addonRef}-sso-logout`,
-  )?.addEventListener('command', async () => {
-    try {
-      const credentials = await clearSavedCredentials()
-      if (credentials)
-        await clearNutstoreWebdavPerfs(credentials)
-    }
-    catch {
-      ztoolkit.log('[Nutstore SSO] could not clear WebDAV configuration')
-    }
-    await updateNutstoreSSOPerfs()
-  })
-
-  window.document.querySelector(
-    `#${config.addonRef}-force-fix-nutstore-webdav-button`,
-  )?.addEventListener('command', () => {
-    forceSetNutstoreWebdavPerfs()
-  })
-
-  window.document.querySelector(
-    `#${config.addonRef}-enhanced-webdav-server-verify-button`,
-  )?.addEventListener('command', () => {
-    handleClickEnhancedWebdavServerVerifyButton()
-  })
-
-  window.document.querySelector(
-    `#${config.addonRef}-enhanced-webdav-server-fix-button`,
-  )?.addEventListener('command', () => {
-    handleClickEnhancedWebdavServerFixButton()
-  })
+function showCard(win: Window, enabled: boolean) {
+  setHidden(win, 'disabled-storage-warning-groupbox', enabled)
+  setHidden(win, 'sync-card', !enabled)
 }
 
-async function initNutstoreEnvMode() {
-  if (Zotero.isWin) {
-    const enhancedConfig = await getEnhancedConfig()
-    if (enhancedConfig) {
-      setPref('nutstore-env-mode', 'enhanced')
+export function onPrefsLoad(window: Window, pane: Element) {
+  addon.data.prefs = { window, canConfigure: false }
+
+  async function refresh() {
+    // The active click already reads and renders the account for this pane.
+    if (activeSetup?.readingFor === window)
       return
-    }
+    const id = ++viewRevision
+    const enabled = Boolean(await isSyncStorageEnabled())
+    const settings = enabled ? await readSettings() : undefined
+    if (id !== viewRevision || window.closed || window !== getPrefWin())
+      return
+    showCard(window, enabled)
+    renderAccount(window, settings?.username)
   }
 
-  setPref('nutstore-env-mode', 'sso')
+  if (!enhanced) {
+    element(window, 'sso-login').addEventListener('command', () => login(window))
+    element(window, 'sso-logout').addEventListener('command', () => {
+      if (logout(window)) {
+        viewRevision++
+        renderAccount(window)
+      }
+    })
+  }
+  element(window, 'configure').addEventListener('command', configureNutstoreWebdav)
+  pane.addEventListener('showing', refresh)
+  pane.addEventListener('unload', () => {
+    pane.removeEventListener('showing', refresh)
+    if (getPrefWin() === window) {
+      viewRevision++
+      addon.data.prefs = undefined
+      forgetCachedCredentials()
+    }
+  }, { once: true })
+}
+
+async function configureNutstoreWebdav() {
+  if (activeSetup)
+    return
+
+  const id = ++viewRevision
+  const prefs = addon.data.prefs?.window.closed ? undefined : addon.data.prefs
+  const win = prefs?.window ?? Zotero.getMainWindow()
+  const isCurrentView = () => id === viewRevision && !win.closed
+
+  activeSetup = { readingFor: win }
+  updateButton()
+  try {
+    const settings = await readSettings()
+    if (!isCurrentView())
+      return
+    if (win === getPrefWin())
+      renderAccount(win, settings?.username)
+    if (!settings)
+      return
+
+    activeSetup.readingFor = undefined
+    const canSave = () => !win.closed && (!prefs || (prefs === addon.data.prefs && prefs.canConfigure))
+    const saved = await confirmAndSave(win, settings, canSave)
+    if (!saved || !isCurrentView() || win !== getPrefWin())
+      return
+
+    // Confirmation also re-enables attachment sync if it was disabled during login.
+    showCard(win, true)
+    setHidden(win, 'success', false)
+    win.setTimeout(() => {
+      if (isCurrentView())
+        setHidden(win, 'success', true)
+    }, 3000)
+  }
+  finally {
+    activeSetup = undefined
+    updateButton()
+  }
 }
