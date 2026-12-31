@@ -26,7 +26,7 @@ export async function setWebdavPassword(password: string): Promise<void> {
 }
 
 /**
- * Discard a cached WebDAV controller before changing its settings.
+ * Discard the old WebDAV controller before saving the password.
  *
  * Zotero caches storage controllers. Zotero 10 resets this cache when the
  * WebDAV server settings change, so the next password write uses a controller

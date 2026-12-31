@@ -21,6 +21,10 @@ declare namespace Zotero {
 
     // 先占个位置，有空再补充
     namespace Storage {
+      namespace Local {
+        function resetAllSyncStates(libraryID: number): Promise<void>
+      }
+
       class Request {
 
       }

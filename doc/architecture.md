@@ -38,7 +38,7 @@ and refreshes its display on `showing`. If the user has not signed in to Zotero
 or has disabled attachment syncing for My Library, the pane shows setup instructions.
 Opening the pane or restoring a saved login never triggers a confirmation or write.
 
-The plugin does not monitor, compare, or automatically repair Zotero’s WebDAV
+The plugin does not monitor or automatically repair Zotero’s WebDAV
 settings. Users can run **Set Up Sync** again to apply new settings.
 
 ## Configuration sources
@@ -78,11 +78,13 @@ The [shared confirmation flow](../src/modules/webdav.ts) displays the account
 from the same settings object that the [WebDAV writer](../src/utils/zotero-webdav.ts)
 uses after confirmation.
 
-1. Clear cached WebDAV credentials, reset the verification flag, and reset
-   the storage controller where supported.
-2. Enable attachment syncing for My Library, select WebDAV, and write the
-   scheme, username, and URL.
-3. Save the password through Zotero’s storage controller. The
+1. Read the previous storage target, enable attachment syncing for My Library,
+   select WebDAV, and write the scheme, username, and normalized URL.
+2. If the protocol changed or the stored URL differs from the normalized
+   new URL, call Zotero’s
+   `resetAllSyncStates()` for My Library. Credential changes alone skip this step.
+3. Clear cached WebDAV credentials, reset the verification flag and storage
+   controller where supported, then save the password. The
    [compatibility helper](../src/utils/zotero-compat.ts) uses `setPassword()`
    when available and the legacy `password` property otherwise.
 4. Refresh Zotero’s native sync pane if loaded. On Zotero 10 and later, the
@@ -90,4 +92,5 @@ uses after confirmation.
 
 The success indicator means Zotero accepted the settings. A native pane
 refresh failure does not change that result. If a write fails, earlier changes
-may remain in place. The user can retry setup or inspect Zotero’s sync settings.
+may remain in place. If the history reset fails, the plugin asks the user to
+reset file sync history in Zotero before retrying setup.

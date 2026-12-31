@@ -8,6 +8,7 @@ export type FluentMessageId =
   | 'configure-failed'
   | 'configure-message'
   | 'configure-title'
+  | 'file-sync-reset-failed'
   | 'pref-account-label'
   | 'pref-client-tip'
   | 'pref-client-unavailable'

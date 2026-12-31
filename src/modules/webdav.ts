@@ -1,6 +1,6 @@
 import type { WebdavSettings } from '../utils/zotero-webdav'
 import { getString } from '../utils/locale'
-import { writeWebdavSettings } from '../utils/zotero-webdav'
+import { FileSyncResetError, writeWebdavSettings } from '../utils/zotero-webdav'
 
 export async function confirmAndSave(win: Window, settings: WebdavSettings, isCurrent: () => boolean) {
   const choice = Zotero.Prompt.confirm({
@@ -17,8 +17,9 @@ export async function confirmAndSave(win: Window, settings: WebdavSettings, isCu
     await writeWebdavSettings(settings)
     return true
   }
-  catch {
-    Zotero.alert(win.closed ? Zotero.getMainWindow() : win, getString('prefs-title'), getString('configure-failed'))
+  catch (error) {
+    const message = error instanceof FileSyncResetError ? 'file-sync-reset-failed' : 'configure-failed'
+    Zotero.alert(win.closed ? Zotero.getMainWindow() : win, getString('prefs-title'), getString(message))
     return false
   }
 }

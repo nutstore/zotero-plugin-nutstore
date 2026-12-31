@@ -105,12 +105,17 @@ function setup(client) {
         },
       },
       Prefs: {
+        get: key => prefs[key],
         set(key, value) {
           writes.push(key)
           prefs[key] = value
         },
       },
-      Sync: { Runner: { getStorageController: () => controller } },
+      Libraries: { userLibraryID: 42 },
+      Sync: {
+        Runner: { getStorageController: () => controller },
+        Storage: { Local: { async resetAllSyncStates(id) { writes.push(`reset:${id}`) } } },
+      },
     },
     choice: 1,
   }
@@ -182,6 +187,8 @@ for (const enhanced of [false, true]) {
       client.WebDavServer.Credentials = { Username: 'new@example.com', Password: 'new-password' }
     }
     context.choice = 0
+    prefs['sync.storage.protocol'] = enhanced ? 'webdav' : 'zotero'
+    prefs['sync.storage.url'] = enhanced ? '127.0.0.1:8080/dav' : 'dav.jianguoyun.com/dav'
     await Promise.all([nodes.configure.command(), nodes.configure.command()])
     assert.equal(prompts.length, 2)
     assert.equal(prompts[1], enhanced ? 'new@example.com' : 'sso@example.com')
@@ -189,9 +196,64 @@ for (const enhanced of [false, true]) {
     assert.equal(prefs['sync.storage.url'], enhanced ? '127.0.0.1:9090/dav' : 'dav.jianguoyun.com/dav')
     assert.equal(writes.at(-1), enhanced ? 'new-password' : 'sso-password')
     assert.equal(writes.filter(key => key === 'clear').length, 1)
+    assert.deepEqual(writes.filter(key => key.startsWith('reset:')), ['reset:42'])
+    assert.equal(writes[writes.indexOf('sync.storage.url') + 1], 'reset:42')
+    assert.ok(writes.indexOf('reset:42') < writes.indexOf('clear'))
     assert.equal(nodes.configure.disabled, undefined)
+    writes.length = 0
+    await nodes.configure.command()
+    assert.ok(!writes.includes('reset:42'))
+    assert.equal(writes.at(-1), enhanced ? 'new-password' : 'sso-password')
   })
 }
+
+it('resets file sync when the stored WebDAV path ends in /zotero and the new path does not', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { context, prefs, writes, nodes, open, show } = setup(client)
+  prefs['sync.storage.protocol'] = 'webdav'
+  prefs['sync.storage.url'] = `${client.WebDavServer.Url}/zotero`
+  await open()
+  await show()
+  context.choice = 0
+  await nodes.configure.command()
+  assert.equal(prefs['sync.storage.url'], client.WebDavServer.Url)
+  assert.deepEqual(writes.filter(key => key.startsWith('reset:')), ['reset:42'])
+})
+
+it('updates credentials without resetting an equivalent WebDAV target', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { context, prefs, writes, nodes, open, show } = setup(client)
+  const { Url, Credentials } = client.WebDavServer
+  prefs['sync.storage.protocol'] = 'webdav'
+  prefs['sync.storage.url'] = Url
+  client.WebDavServer.Url = ` http://${Url}/zotero/ `
+  Credentials.Password = 'replacement'
+  await open()
+  await show()
+  context.choice = 0
+  await nodes.configure.command()
+  assert.equal(prefs['sync.storage.url'], Url)
+  assert.ok(!writes.includes('reset:42'))
+  assert.equal(writes.at(-1), 'replacement')
+})
+
+it('reports a failed history reset after changing preferences and before saving the password', async () => {
+  const { context, prefs, writes, nodes, open, show } = setup()
+  const alerts = []
+  context.Zotero.alert = (_, title, message) => alerts.push(message)
+  context.Zotero.Sync.Storage.Local.resetAllSyncStates = async () => {
+    throw new Error('reset failed')
+  }
+  await open()
+  await show()
+  context.choice = 0
+  await nodes.configure.command()
+  assert.deepEqual(alerts, ['file-sync-reset-failed'])
+  assert.equal(prefs['sync.storage.url'], 'dav.jianguoyun.com/dav')
+  assert.ok(!writes.includes('sso-password'))
+  assert.equal(nodes.success.hidden, 'true')
+  assert.equal(nodes.configure.disabled, undefined)
+})
 
 it('invalid client settings cannot reuse old credentials and recover on showing', async () => {
   const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))

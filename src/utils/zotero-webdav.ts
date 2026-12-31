@@ -8,13 +8,34 @@ export interface WebdavSettings {
   password: string
 }
 
+export class FileSyncResetError extends Error {}
+
+// Match Zotero's onStorageSettingsChange URL cleanup.
+function normalizeUrl(url: string) {
+  return url.trim().replace(/(^https?:\/\/|^:?\/\/|\/zotero\/?$|\/$)/g, '')
+}
+
 export async function writeWebdavSettings(settings: WebdavSettings) {
-  prepareWebdavConfigurationChange()
+  const url = normalizeUrl(settings.url)
+  const targetChanged = Zotero.Prefs.get('sync.storage.protocol') !== 'webdav'
+    || Zotero.Prefs.get('sync.storage.url') !== url
+
   Zotero.Prefs.set('sync.storage.enabled', true)
   Zotero.Prefs.set('sync.storage.protocol', 'webdav')
   Zotero.Prefs.set('sync.storage.scheme', settings.scheme)
   Zotero.Prefs.set('sync.storage.username', settings.username)
-  Zotero.Prefs.set('sync.storage.url', settings.url)
+  Zotero.Prefs.set('sync.storage.url', url)
+
+  if (targetChanged) {
+    try {
+      await Zotero.Sync.Storage.Local.resetAllSyncStates(Zotero.Libraries.userLibraryID)
+    }
+    catch (cause) {
+      throw new FileSyncResetError('Failed to reset file sync history', { cause })
+    }
+  }
+
+  prepareWebdavConfigurationChange()
   await setWebdavPassword(settings.password)
 
   try {
