@@ -198,7 +198,8 @@ for (const enhanced of [false, true]) {
     assert.equal(writes.filter(key => key === 'clear').length, 1)
     assert.deepEqual(writes.filter(key => key.startsWith('reset:')), ['reset:42'])
     assert.equal(writes[writes.indexOf('sync.storage.url') + 1], 'reset:42')
-    assert.ok(writes.indexOf('reset:42') < writes.indexOf('clear'))
+    assert.equal(writes[0], 'clear')
+    assert.equal(writes[1], 'sync.storage.verified')
     assert.equal(nodes.configure.disabled, undefined)
     writes.length = 0
     await nodes.configure.command()
@@ -237,8 +238,9 @@ it('updates credentials without resetting an equivalent WebDAV target', async ()
   assert.equal(writes.at(-1), 'replacement')
 })
 
-it('reports a failed history reset after changing preferences and before saving the password', async () => {
+it('clears cached credentials and verification even if the history reset fails', async () => {
   const { context, prefs, writes, nodes, open, show } = setup()
+  prefs['sync.storage.verified'] = true
   const alerts = []
   context.Zotero.alert = (_, title, message) => alerts.push(message)
   context.Zotero.Sync.Storage.Local.resetAllSyncStates = async () => {
@@ -249,10 +251,112 @@ it('reports a failed history reset after changing preferences and before saving 
   context.choice = 0
   await nodes.configure.command()
   assert.deepEqual(alerts, ['file-sync-reset-failed'])
+  assert.equal(prefs['sync.storage.verified'], false)
+  assert.ok(writes.includes('clear'))
   assert.equal(prefs['sync.storage.url'], 'dav.jianguoyun.com/dav')
   assert.ok(!writes.includes('sso-password'))
   assert.equal(nodes.success.hidden, 'true')
   assert.equal(nodes.configure.disabled, undefined)
+})
+
+it('does not save a password if native settings change during the reset', async () => {
+  const { context, prefs, writes, nodes, open, show } = setup()
+  const alerts = []
+  context.Zotero.alert = (_, title, message) => alerts.push(message)
+  await open()
+  await show()
+  context.choice = 0
+  for (const [field, value] of Object.entries({
+    protocol: 'zotero',
+    scheme: 'http',
+    url: 'other.example.com',
+    username: 'other',
+  })) {
+    prefs['sync.storage.protocol'] = 'zotero'
+    const pending = Promise.withResolvers()
+    context.Zotero.Sync.Storage.Local.resetAllSyncStates = () => pending.promise
+    const saving = nodes.configure.command()
+    await setImmediate()
+    prefs[`sync.storage.${field}`] = value
+    pending.resolve()
+    await saving
+    assert.deepEqual(alerts.splice(0), ['configure-failed'], field)
+    assert.equal(prefs[`sync.storage.${field}`], value)
+    assert.ok(!writes.includes('sso-password'))
+    assert.equal(nodes.success.hidden, 'true')
+  }
+})
+
+for (const stage of ['password save', 'pane refresh']) {
+  it(`keeps the new account's password field intact when switching during ${stage}`, async () => {
+    const { context, controller, prefs, nodes, open, show } = setup()
+    const alerts = []
+    const pending = Promise.withResolvers()
+    context.Zotero.version = '10.0.11'
+    context.Zotero.alert = (_, title, message) => alerts.push(message)
+    await open()
+    await show()
+    const win = context.addon.data.prefs.window
+    const field = { value: 'other-password' }
+    const getElement = win.document.getElementById
+    win.document.getElementById = id => id === 'storage-password' ? field : getElement(id)
+    const sync = { updateStorageSettingsUI() {} }
+    win.Zotero_Preferences = { Sync: sync }
+    if (stage === 'password save')
+      controller.setPassword = () => pending.promise
+    else
+      sync.updateStorageSettingsUI = () => pending.promise
+    context.choice = 0
+    const saving = nodes.configure.command()
+    await setImmediate()
+    prefs['sync.storage.username'] = 'other@example.com'
+    pending.resolve()
+    await saving
+    assert.equal(field.value, 'other-password')
+    assert.deepEqual(alerts, ['configure-failed'])
+    assert.equal(nodes.success.hidden, 'true')
+    assert.equal(nodes.configure.disabled, undefined)
+
+    await nodes.configure.command()
+    assert.equal(field.value, 'sso-password')
+    assert.equal(nodes.success.hidden, undefined)
+  })
+}
+
+it('blocks SSO account switching until setup finishes, including across pane refreshes', async () => {
+  const { context, nodes, open, show } = setup()
+  const pending = Promise.withResolvers()
+  context.Zotero.Sync.Storage.Local.resetAllSyncStates = () => pending.promise
+  await open()
+  await show()
+  context.choice = 0
+  const saving = nodes.configure.command()
+  await setImmediate()
+  assert.equal(nodes['sso-logout'].disabled, 'true')
+  assert.equal(nodes['sso-login'].disabled, 'true')
+  await show()
+  assert.equal(nodes['sso-logout'].disabled, 'true')
+  pending.resolve()
+  await saving
+  assert.equal(nodes['sso-logout'].disabled, undefined)
+  assert.equal(nodes['sso-login'].disabled, undefined)
+})
+
+it('rejects desktop URLs that become empty before prompting or writing preferences', async () => {
+  const client = JSON.parse(read('./fixtures/enhanced/appsettings.json'))
+  const { context, nodes, open, show, prompts, writes } = setup(client)
+  await open()
+  context.choice = 0
+  for (const url of ['http://', 'https://', '/', ' /zotero/ ']) {
+    await show()
+    client.WebDavServer.Url = url
+    await nodes.configure.command()
+    assert.equal(nodes['client-unavailable'].hidden, undefined, url)
+    assert.equal(nodes.configure.disabled, 'true')
+    client.WebDavServer.Url = '127.0.0.1:9090/dav'
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(writes, [])
 })
 
 it('invalid client settings cannot reuse old credentials and recover on showing', async () => {

@@ -51,21 +51,23 @@ function renderAccount(win: Window, username?: string) {
   setHidden(win, 'client-unavailable', !enhanced || !!username)
   setHidden(win, 'client-tip', !enhanced || !username)
   setHidden(win, 'success', true)
-  updateButton(!!username)
+  updateButtons(!!username)
 }
 
-function updateButton(available?: boolean) {
+function updateButtons(available?: boolean) {
   const prefs = addon.data.prefs
   if (!prefs || prefs.window.closed)
     return
   if (available !== undefined)
     prefs.canConfigure = available
 
-  const button = element(prefs.window, 'configure')
-  if (activeSetup || !prefs.canConfigure)
-    button.setAttribute('disabled', 'true')
-  else
-    button.removeAttribute('disabled')
+  for (const id of ['configure', 'sso-login', 'sso-logout']) {
+    const button = element(prefs.window, id)
+    if (activeSetup || (id === 'configure' && !prefs.canConfigure))
+      button.setAttribute('disabled', 'true')
+    else
+      button.removeAttribute('disabled')
+  }
 }
 
 function showCard(win: Window, enabled: boolean) {
@@ -120,7 +122,7 @@ async function configureNutstoreWebdav() {
   const isCurrentView = () => id === viewRevision && !win.closed
 
   activeSetup = { readingFor: win }
-  updateButton()
+  updateButtons()
   try {
     const settings = await readSettings()
     if (!isCurrentView())
@@ -146,6 +148,6 @@ async function configureNutstoreWebdav() {
   }
   finally {
     activeSetup = undefined
-    updateButton()
+    updateButtons()
   }
 }

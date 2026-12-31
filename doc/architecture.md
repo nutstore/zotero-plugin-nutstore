@@ -65,7 +65,8 @@ The [configuration reader](../src/utils/enhanced-config.ts) reads
 The [example file](../test/fixtures/enhanced/appsettings.json) shows the
 expected `WebDavServer` structure. The reader accepts `http` or `https` for
 `Scheme` and requires nonempty strings for `Url`, `Credentials.Username`,
-and `Credentials.Password`.
+and `Credentials.Password`. The URL must remain nonempty after Zotero-style
+normalization.
 
 The plugin reads the file to display the account and reads it again when the
 user starts setup. This picks up a changed port or password even if the pane
@@ -78,17 +79,18 @@ The [shared confirmation flow](../src/modules/webdav.ts) displays the account
 from the same settings object that the [WebDAV writer](../src/utils/zotero-webdav.ts)
 uses after confirmation.
 
-1. Read the previous storage target, enable attachment syncing for My Library,
-   select WebDAV, and write the scheme, username, and normalized URL.
-2. If the protocol changed or the stored URL differs from the normalized
-   new URL, call Zotero’s
-   `resetAllSyncStates()` for My Library. Credential changes alone skip this step.
-3. Clear cached WebDAV credentials, reset the verification flag and storage
-   controller where supported, then save the password. The
+1. Read the previous storage target, clear cached WebDAV credentials, and
+   reset the verification flag and storage controller where supported.
+2. Enable attachment syncing for My Library and write the WebDAV settings.
+   If the protocol changed or the stored URL differs from the normalized new
+   URL, call Zotero’s `resetAllSyncStates()` for My Library.
+3. After a reset, stop if the protocol, scheme, URL, or username changed
+   while waiting. Otherwise, save the password. The
    [compatibility helper](../src/utils/zotero-compat.ts) uses `setPassword()`
    when available and the legacy `password` property otherwise.
-4. Refresh Zotero’s native sync pane if loaded. On Zotero 10 and later, the
-   plugin fills the password field with the value it just saved.
+4. Recheck the target after saving the password and after refreshing the
+   native sync pane, if loaded. On Zotero 10 and later, fill the password
+   field only if the target still matches.
 
 The success indicator means Zotero accepted the settings. A native pane
 refresh failure does not change that result. If a write fails, earlier changes
