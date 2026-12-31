@@ -5,6 +5,7 @@ import { getPrefWin } from '../utils/prefs'
 import { forgetCachedCredentials } from '../utils/sso'
 import { isSyncStorageEnabled } from '../utils/ztoolkit'
 import { getMetering, isMeteringConfigurationBlocked, startMetering, stopMetering } from './metering'
+import { getMockMeteringRequest, mountMockMeteringCard, updateMockMeteringCard } from './metering-mock'
 import { updateMeteringReminder } from './metering-reminder'
 import { renderUsage } from './metering-view'
 import { getSsoConfig, login, logout } from './nutstore-sso'
@@ -19,11 +20,12 @@ let authorizationRevision = 0
 export async function initPreferences() {
   enhanced = Boolean(await getEnhancedConfig())
   if (!enhanced) {
-    startMetering(onMeteringChange)
+    const options = __TEST_BUILD__ ? { responseOverride: getMockMeteringRequest, onProgress: updateMockControls } : undefined
+    startMetering(onMeteringChange, false, options)
     registerNutstoreSSOProtocol(async () => {
       authorizationRevision++
       const reauthorizing = isMeteringConfigurationBlocked()
-      startMetering(onMeteringChange, reauthorizing)
+      startMetering(onMeteringChange, reauthorizing, options)
       if (reauthorizing) {
         refreshMetering()
         const win = getPrefWin()
@@ -91,7 +93,7 @@ function checkMeteringReminder() {
   if (!state)
     return
   try {
-    updateMeteringReminder(state, getMetering, () => !activeSetup)
+    updateMeteringReminder(state, getMetering, () => !activeSetup, __TEST_BUILD__ ? updateMockControls : undefined)
   }
   catch {
     ztoolkit.log('[Nutstore] Could not show account reminder')
@@ -113,6 +115,17 @@ function renderAccount(win: Window, username?: string) {
   updateButtons(!!username)
 }
 
+function mockCardState(win: Window) {
+  const username = element(win, 'username').textContent || undefined
+  return { username, canUse: !activeSetup && !!username, wasMock: getMetering()?.simulated === true }
+}
+
+function updateMockControls() {
+  const win = getPrefWin()
+  if (win && !win.closed)
+    updateMockMeteringCard(win.document, mockCardState(win))
+}
+
 function updateButtons(available?: boolean) {
   const prefs = addon.data.prefs
   if (!prefs || prefs.window.closed)
@@ -131,6 +144,8 @@ function updateButtons(available?: boolean) {
     else
       button.removeAttribute('disabled')
   }
+  if (__TEST_BUILD__)
+    updateMockControls()
 }
 
 function showCard(win: Window, enabled: boolean, signedIn = false) {
@@ -160,6 +175,8 @@ export function onPrefsLoad(window: Window, pane: Element) {
   }
 
   if (!enhanced) {
+    if (__TEST_BUILD__)
+      mountMockMeteringCard(pane, () => mockCardState(window))
     element(window, 'sso-login').addEventListener('command', () => login(window))
     element(window, 'sso-logout').addEventListener('command', () => {
       if (logout(window)) {
@@ -224,5 +241,7 @@ async function configureNutstoreWebdav() {
     activeSetup = undefined
     updateButtons()
     checkMeteringReminder()
+    if (__TEST_BUILD__)
+      updateMockControls()
   }
 }

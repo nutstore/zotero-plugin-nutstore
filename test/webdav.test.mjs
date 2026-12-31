@@ -80,7 +80,7 @@ it('reports rejected callbacks once per login and accepts the next valid callbac
   assert.equal(completed, 4)
 })
 
-function setup(client) {
+function setup(client, meteringTest = false) {
   const writes = []
   const prompts = []
   const reminderTasks = []
@@ -91,10 +91,17 @@ function setup(client) {
   }
   const config = JSON.parse(read('../package.json')).config
   const context = {
+    __TEST_BUILD__: meteringTest,
     addon: { data: { config, env: 'production' } },
     ChromeUtils: { importESModule: () => context.Zotero },
     Date: class extends Date {
       static now() { return context.now ?? Date.now() }
+    },
+    DOMParser: class {
+      parseFromString(xml) {
+        const fields = Object.fromEntries(Array.from(xml.matchAll(/<s:(\w+)>([^<]*)<\/s:\1>/g), ([, key, value]) => [key, value]))
+        return meteringResponse(fields).responseXML
+      }
     },
     TextEncoder,
     btoa,
@@ -164,23 +171,31 @@ function setup(client) {
   imports['../utils/enhanced-config'] = load('utils/enhanced-config')
   imports['./nutstore-sso'] = load('modules/nutstore-sso')
   imports['./metering'] = load('modules/metering')
+  imports['./metering-mock'] = load('modules/metering-mock')
   imports['./metering-warning'] = load('modules/metering-warning')
   imports['./metering-view'] = load('modules/metering-view')
   imports['./metering-reminder'] = load('modules/metering-reminder')
   imports['./webdav'] = load('modules/webdav')
   const ui = load('modules/preference')
   const nodes = {}
+  const mockCards = []
   const doc = {
-    getElementById: id => nodes[id.slice(config.addonRef.length + 1)],
+    getElementById: id => nodes[id.slice(config.addonRef.length + 1)]
+      ?? mockCards.find(card => card.id === id)
+      ?? mockCards.map(card => card.querySelector(`#${id}`)).find(Boolean),
     createElementNS: (_, tag) => ({
       tag,
       style: {},
       children: [],
-      append(node) { this.children.push(node) },
+      append(...children) { this.children.push(...children) },
       replaceChildren() { this.children = [] },
+      setAttribute(key, value) { this[key] = value },
       querySelector(selector) {
         for (const child of this.children) {
-          const match = child.className === selector.slice(1) ? child : child.querySelector(selector)
+          if (typeof child === 'string')
+            continue
+          const key = selector.startsWith('#') ? 'id' : 'className'
+          const match = child[key] === selector.slice(1) ? child : child.querySelector(selector)
           if (match)
             return match
         }
@@ -199,6 +214,8 @@ function setup(client) {
     }
   }
   const pane = new EventTarget()
+  pane.ownerDocument = doc
+  pane.append = card => mockCards.push(card)
   const win = {
     document: doc,
     setTimeout() {},
@@ -211,6 +228,7 @@ function setup(client) {
     prompts,
     prefs,
     nodes,
+    mockCards,
     metering: imports['./metering'],
     reminders: imports['./metering-reminder'],
     reminderTasks,
@@ -713,6 +731,7 @@ it('finishes metering before showing a reminder and skips reminders while the di
 
   await open()
   await show()
+  assert.equal(metering.canRefreshMetering(), true)
   assert.equal(context.timer.ms, 7200000)
   assert.equal(reminderTasks.length, 1)
   prefs['sync.storage.username'] = 'different@example.com'
@@ -727,6 +746,7 @@ it('finishes metering before showing a reminder and skips reminders while the di
   const confirm = context.Zotero.Prompt.confirm
   let observedWhileOpen
   context.Zotero.Prompt.confirm = (dialog) => {
+    assert.equal(metering.canRefreshMetering(), true)
     assert.equal(context.timer.ms, 7200000)
     confirm(dialog)
     context.now += interval
@@ -769,6 +789,157 @@ it('clears persisted reminder records only on uninstall and preserves native Web
   bootstrap({}, 6)
   assert.equal(prefs[reminder], undefined)
   assert.equal(prefs['sync.storage.url'], 'dav.jianguoyun.com/dav')
+})
+
+it('replaces only the metering response in test builds and keeps reminder history separate', async () => {
+  const { context, prefs, nodes, prompts, mockCards, open, show } = setup(undefined, true)
+  const prefix = context.addon.data.config.prefsPrefix
+  const username = context.credentials.username
+  const realRecord = JSON.stringify({ [username]: Date.now() })
+  useNutstoreSync(prefs, username)
+  prefs[`${prefix}.metering-reminders`] = realRecord
+  const pending = Promise.withResolvers()
+  let requests = 0
+  let cancels = 0
+  context.Zotero.HTTP.request = (_, _url, options) => {
+    requests++
+    options.cancellerReceiver(() => {
+      cancels++
+    })
+    return pending.promise
+  }
+  await open()
+  await show()
+  const [toggleLabel, select, button] = mockCards[0].children[0].children[2].children
+  assert.equal(select.children.find(option => option.value === 'team-full').textContent, 'meter-test-team-full')
+  const toggle = toggleLabel.children[0]
+  toggle.checked = true
+  toggle.change()
+  select.value = 'upload-full'
+  select.change()
+  assert.equal(button.disabled, true)
+  button.click()
+  assert.equal(cancels, 0)
+  assert.equal(requests, 1)
+  pending.resolve(meteringResponse(free))
+  await setImmediate()
+  assert.deepEqual(prompts, [])
+  assert.equal(button.disabled, false)
+  button.click()
+  await setImmediate()
+  assert.equal(requests, 1)
+  assert.equal(prompts.length, 1)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upload-full/)
+  assert.ok(JSON.parse(prefs[`${prefix}.metering-test.reminders`])[username])
+  assert.equal(prefs[`${prefix}.metering-reminders`], realRecord)
+
+  select.value = 'normal'
+  select.change()
+  button.click()
+  await setImmediate()
+  assert.deepEqual(JSON.parse(prefs[`${prefix}.metering-test.reminders`]), {})
+  assert.equal(prefs[`${prefix}.metering-reminders`], realRecord)
+  select.value = 'retry-after'
+  select.change()
+  button.click()
+  await setImmediate()
+  assert.equal(context.timer.ms, 723000)
+  assert.equal(requests, 1)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-last-result/)
+
+  toggle.checked = false
+  toggle.change()
+  context.Zotero.HTTP.request = async () => {
+    requests++
+    return { status: 503, getResponseHeader: () => null }
+  }
+  assert.equal(button.disabled, false)
+  button.click()
+  assert.equal(context.timer, undefined)
+  await setImmediate()
+  assert.equal(requests, 2)
+  assert.equal(context.timer.ms, 60000)
+  assert.equal(nodes.plan.hidden, 'true')
+  assert.doesNotMatch(JSON.stringify(nodes.metering.children), /meter-last-result/)
+  assert.equal(prefs[`${prefix}.metering-reminders`], realRecord)
+})
+
+it('processes simulated usage without a main window', async () => {
+  const { context, prefs, nodes, prompts, open, show } = setup(undefined, true)
+  const prefix = context.addon.data.config.prefsPrefix
+  useNutstoreSync(prefs, context.credentials.username)
+  prefs[`${prefix}.metering-test.enabled`] = true
+  prefs[`${prefix}.metering-test.scenario`] = 'upload-full'
+  context.Zotero.getMainWindow = () => undefined
+  let requests = 0
+  context.Zotero.HTTP.request = async () => {
+    requests++
+    return { status: 500 }
+  }
+  await open()
+  await show()
+  assert.equal(requests, 0)
+  assert.match(JSON.stringify(nodes.metering.children), /meter-upload-full/)
+  assert.deepEqual(prompts, [])
+  assert.equal(prefs[`${prefix}.metering-test.reminders`], undefined)
+})
+
+it('restores and resets the current account’s simulated reminder across a restart', async () => {
+  const first = setup(undefined, true)
+  const username = first.context.credentials.username
+  const prefix = first.context.addon.data.config.prefsPrefix
+  const mockLog = `${prefix}.metering-test.reminders`
+  const realLog = `${prefix}.metering-reminders`
+  const start = Date.UTC(2026, 0, 1)
+  const interval = 72 * 60 * 60 * 1000
+  const realRecord = JSON.stringify({ [username]: start - 1 })
+  useNutstoreSync(first.prefs, username)
+  first.prefs[`${prefix}.metering-test.enabled`] = true
+  first.prefs[`${prefix}.metering-test.scenario`] = 'upload-full'
+  first.prefs[realLog] = realRecord
+  first.context.now = start
+  await first.open()
+  await first.show()
+  assert.equal(first.prompts.length, 1)
+  assert.equal(JSON.parse(first.prefs[mockLog])[username], start)
+
+  const restarted = setup(undefined, true)
+  Object.assign(restarted.prefs, first.prefs)
+  restarted.context.now = start + interval - 1
+  let requests = 0
+  restarted.context.Zotero.HTTP.request = async () => {
+    requests++
+    return { status: 500 }
+  }
+  await restarted.open()
+  await restarted.show()
+  const [, , refresh] = restarted.mockCards[0].children[0].children[2].children
+  const [time, reset] = restarted.mockCards[0].children[0].children[3].children
+  assert.deepEqual(restarted.prompts, [])
+  assert.equal(time.textContent, 'meter-test-last-reminder')
+  assert.equal(reset.disabled, false)
+  assert.equal(JSON.parse(restarted.prefs[mockLog])[username], start)
+
+  restarted.context.now++
+  refresh.click()
+  await setImmediate()
+  assert.equal(restarted.prompts.length, 1)
+  assert.equal(JSON.parse(restarted.prefs[mockLog])[username], start + interval)
+
+  const otherAccount = 'other@example.com'
+  restarted.prefs[mockLog] = JSON.stringify({ [username]: start + interval, [otherAccount]: start + interval })
+  reset.click()
+  assert.equal(restarted.prompts.length, 1)
+  assert.equal(time.textContent, 'meter-test-no-reminder')
+  assert.equal(reset.disabled, true)
+  assert.deepEqual(JSON.parse(restarted.prefs[mockLog]), { [otherAccount]: start + interval })
+  assert.equal(restarted.prefs[realLog], realRecord)
+
+  refresh.click()
+  await setImmediate()
+  assert.equal(restarted.prompts.length, 2)
+  assert.equal(time.textContent, 'meter-test-last-reminder')
+  assert.equal(requests, 0)
 })
 
 it('defers an account reminder until the current WebDAV setup finishes', async () => {

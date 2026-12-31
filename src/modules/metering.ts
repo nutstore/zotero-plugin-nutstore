@@ -67,8 +67,16 @@ export function parseMetering(doc: Document, updated = Date.now()) {
   }
 }
 
+type MeteringResponse = Pick<XMLHttpRequest, 'status' | 'responseXML' | 'getResponseHeader'>
+
+interface MeteringOptions {
+  responseOverride?: (namespace: string) => (() => MeteringResponse) | undefined
+  onProgress?: () => void
+}
+
 export interface MeteringState {
   username: string
+  simulated: boolean
   data?: ReturnType<typeof parseMetering>
   error?: 'meter-unavailable' | 'meter-unauthorized' | 'meter-busy'
 }
@@ -78,6 +86,8 @@ let timer: number | undefined
 let generation = 0
 let cancel: (() => void) | undefined
 let verifyingAuthorization = false
+let inProgress = false
+let runCurrent: (() => Promise<void>) | undefined
 
 export function getMetering(username?: string) {
   return username === undefined || state?.username === username ? state : undefined
@@ -87,18 +97,35 @@ export function isMeteringConfigurationBlocked() {
   return verifyingAuthorization || state?.error === 'meter-unauthorized'
 }
 
-export function stopMetering() {
-  generation++
+function clearMeteringTimer() {
   if (timer !== undefined)
     timers.clearTimeout(timer)
   timer = undefined
+}
+
+export function canRefreshMetering() {
+  return !!runCurrent && !inProgress
+}
+
+export function refreshMetering() {
+  if (!runCurrent || inProgress)
+    return
+  clearMeteringTimer()
+  void runCurrent()
+}
+
+export function stopMetering() {
+  generation++
+  clearMeteringTimer()
   cancel?.()
   cancel = undefined
   state = undefined
   verifyingAuthorization = false
+  runCurrent = undefined
+  inProgress = false
 }
 
-export function startMetering(onChange: () => void, reauthorizing = false) {
+export function startMetering(onChange: () => void, reauthorizing = false, options?: MeteringOptions) {
   stopMetering()
   verifyingAuthorization = reauthorizing
   const session = generation
@@ -111,7 +138,7 @@ export function startMetering(onChange: () => void, reauthorizing = false) {
       if (delay > maxTimerDelay)
         schedule(delay - maxTimerDelay)
       else
-        run()
+        void run()
     }, Math.min(delay, maxTimerDelay))
   }
 
@@ -121,15 +148,19 @@ export function startMetering(onChange: () => void, reauthorizing = false) {
     if (session !== generation || !credentials)
       return
     const { username, password } = credentials
-    const previous = getMetering(username)?.data
-    if (!getMetering(username)) {
-      state = { username }
+    const override = options?.responseOverride?.(namespace)
+    const simulated = !!override
+    const existing = getMetering(username)
+    const sameSource = existing?.simulated === simulated
+    const previous = sameSource ? existing?.data : undefined
+    if (!existing || !sameSource) {
+      state = { username, simulated }
       onChange()
     }
     let delay = refreshInterval
     const bytes = new TextEncoder().encode(`${username}:${password}`)
     const auth = btoa(String.fromCharCode(...bytes))
-    const options = {
+    const requestOptions = {
       headers: { Authorization: `Basic ${auth}` },
       anon: true,
       followRedirects: false,
@@ -146,13 +177,16 @@ export function startMetering(onChange: () => void, reauthorizing = false) {
           abort()
       },
     }
-    let xhr: XMLHttpRequest | undefined
+    let xhr: MeteringResponse | undefined
+    let result: Pick<MeteringState, 'data' | 'error'>
     try {
-      xhr = await Zotero.HTTP.request('GET', `https://${davHost}/nsdav/getMetering`, options)
+      xhr = override
+        ? override()
+        : await Zotero.HTTP.request('GET', `https://${davHost}/nsdav/getMetering`, requestOptions)
       if (session !== generation)
         return
       if (xhr.status === 401) {
-        state = { username, error: 'meter-unauthorized' }
+        result = { error: 'meter-unauthorized' }
       }
       else if (xhr.status === 503) {
         const retryAfter = xhr.getResponseHeader('Retry-After')?.trim()
@@ -160,16 +194,16 @@ export function startMetering(onChange: () => void, reauthorizing = false) {
         delay = retryAfter && /^\d+$/.test(retryAfter) && Number.isSafeInteger(milliseconds)
           ? milliseconds
           : retryInterval
-        state = { username, data: previous, error: 'meter-busy' }
+        result = { data: previous, error: 'meter-busy' }
       }
       else if (xhr.status === 200 && xhr.responseXML) {
-        state = { username, data: parseMetering(xhr.responseXML) }
+        result = { data: parseMetering(xhr.responseXML) }
         verifyingAuthorization = false
       }
       else {
         if (xhr.status === 0)
           delay = retryInterval
-        state = { username, data: previous, error: 'meter-unavailable' }
+        result = { data: previous, error: 'meter-unavailable' }
       }
     }
     catch {
@@ -177,16 +211,39 @@ export function startMetering(onChange: () => void, reauthorizing = false) {
         return
       if (!xhr)
         delay = retryInterval
-      state = { username, data: previous, error: 'meter-unavailable' }
+      result = { data: previous, error: 'meter-unavailable' }
     }
+    state = { username, simulated, ...result }
     cancel = undefined
-    if (state.error !== 'meter-unauthorized')
-      schedule(delay)
-    onChange()
+    return delay
   }
 
-  function run() {
-    void update().catch(() => ztoolkit.log('[Nutstore] Account information unavailable'))
+  async function run() {
+    inProgress = true
+    let delay: number | undefined
+    try {
+      options?.onProgress?.()
+      delay = await update()
+    }
+    catch {
+      ztoolkit.log('[Nutstore] Account information unavailable')
+    }
+    if (session !== generation)
+      return
+
+    inProgress = false
+    if (delay !== undefined && state?.error !== 'meter-unauthorized')
+      schedule(delay)
+    try {
+      if (delay !== undefined)
+        onChange()
+      options?.onProgress?.()
+    }
+    catch {
+      ztoolkit.log('[Nutstore] Could not update account information')
+    }
   }
-  run()
+
+  runCurrent = run
+  void run()
 }

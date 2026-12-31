@@ -2,9 +2,11 @@ import process from 'node:process'
 import { defineConfig } from 'zotero-plugin-scaffold'
 import pkg from './package.json'
 
+const dist = '.scaffold/build'
+
 export default defineConfig({
   source: ['src', 'addon'],
-  dist: '.scaffold/build',
+  dist,
   name: pkg.config.addonName,
   id: pkg.config.addonID,
   namespace: pkg.config.addonRef,
@@ -21,6 +23,7 @@ export default defineConfig({
       homepage: pkg.homepage,
       buildVersion: pkg.version,
       buildTime: '{{buildTime}}',
+      testBuild: 'false',
     },
     prefs: {
       prefix: pkg.config.prefsPrefix,
@@ -30,10 +33,12 @@ export default defineConfig({
         entryPoints: ['src/index.ts'],
         define: {
           __env__: `"${process.env.NODE_ENV}"`,
+          __TEST_BUILD__: 'false',
         },
         bundle: true,
+        minifySyntax: true,
         target: 'firefox115',
-        outfile: `.scaffold/build/addon/content/scripts/${pkg.config.addonRef}.js`,
+        outfile: `${dist}/addon/content/scripts/${pkg.config.addonRef}.js`,
       },
     ],
   },

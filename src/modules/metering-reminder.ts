@@ -1,6 +1,7 @@
 import type { MeteringState } from './metering'
 import { getString } from '../utils/locale'
 import { getPref, setPref } from '../utils/prefs'
+import { readMockReminderLog, writeMockReminderLog } from './metering-mock'
 import { getAccountWarning } from './metering-warning'
 import { davHost } from './nutstore-sso'
 
@@ -11,9 +12,8 @@ let promptOpen = false
 let pendingPrompt: (() => void) | undefined
 let handledState: MeteringState | undefined
 
-function readReminderTimes() {
+function readReminderTimes(stored: unknown) {
   try {
-    const stored = getPref(reminderPref)
     const saved = JSON.parse(typeof stored === 'string' && stored ? stored : '{}') as Record<string, unknown>
     return new Map(Object.entries(saved).filter((entry): entry is [string, number] =>
       typeof entry[1] === 'number' && Number.isSafeInteger(entry[1]) && entry[1] >= 0,
@@ -22,11 +22,6 @@ function readReminderTimes() {
   catch {
     return new Map<string, number>()
   }
-}
-
-function saveReminderTimes(times: Map<string, number>) {
-  const json = JSON.stringify(Object.fromEntries(times))
-  setPref(reminderPref, json)
 }
 
 function usesNutstoreWebdav(username: string) {
@@ -38,16 +33,24 @@ function usesNutstoreWebdav(username: string) {
     && Zotero.Prefs.get('sync.storage.username') === username
 }
 
-export function updateMeteringReminder(state: MeteringState, getCurrentState: () => MeteringState | undefined, canPrompt: () => boolean) {
+export function updateMeteringReminder(state: MeteringState, getCurrentState: () => MeteringState | undefined, canPrompt: () => boolean, onDismiss?: () => void) {
   const { data, error, username } = state
   if (!data || error || state === handledState || getCurrentState() !== state)
     return
 
+  const readTimes = () => readReminderTimes(__TEST_BUILD__ && state.simulated ? readMockReminderLog() : getPref(reminderPref))
+  const saveTimes = (times: Map<string, number>) => {
+    const json = JSON.stringify(Object.fromEntries(times))
+    if (__TEST_BUILD__ && state.simulated)
+      writeMockReminderLog(json)
+    else
+      setPref(reminderPref, json)
+  }
   const warning = getAccountWarning(data)
   if (!warning) {
-    const times = readReminderTimes()
+    const times = readTimes()
     if (times.delete(username))
-      saveReminderTimes(times)
+      saveTimes(times)
     return
   }
 
@@ -72,7 +75,7 @@ export function updateMeteringReminder(state: MeteringState, getCurrentState: ()
       return
 
     const now = Date.now()
-    const times = readReminderTimes()
+    const times = readTimes()
     const lastReminder = times.get(username)
     if (lastReminder !== undefined && now - lastReminder < reminderInterval)
       return
@@ -86,7 +89,7 @@ export function updateMeteringReminder(state: MeteringState, getCurrentState: ()
     const dismiss = getString('meter-reminder-dismiss')
     promptOpen = true
     try {
-      saveReminderTimes(times)
+      saveTimes(times)
       handledState = state
       const choice = Zotero.Prompt.confirm({
         window: win,
@@ -107,6 +110,7 @@ export function updateMeteringReminder(state: MeteringState, getCurrentState: ()
     }
     finally {
       promptOpen = false
+      onDismiss?.()
     }
   }
 

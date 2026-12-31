@@ -26,6 +26,7 @@
     "dev:zotero": "zotero-plugin serve",
     "dev:tw": "tailwindcss -i ./src/input.css -o ./addon/content/css/output.css --watch",
     "build": "zotero-plugin build && tsc --noEmit",
+    "build:test": "node scripts/build-test.mjs && tsc --noEmit",
     "lint:check": "eslint .",
     "lint:fix": "eslint . --fix",
     "release": "zotero-plugin release",

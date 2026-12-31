@@ -38,11 +38,23 @@ Use Node.js 22 or later and pnpm 10. Set `NUTSTORE_PAT` to a GitHub token with r
 
 ```sh
 pnpm install
-pnpm build
 node --test test/webdav.test.mjs
 ```
 
-The build produces `.scaffold/build/nutstore.xpi`.
+| Command | Output |
+| --- | --- |
+| `pnpm run build` | `.scaffold/build/nutstore.xpi` |
+| `pnpm run build:test` | `.scaffold/build-test/nutstore-test.xpi` |
+
+### Try reminders with simulated responses
+
+1. Build and install the test XPI. It appears as **Nutstore (Test)** and uses the same plugin ID, so installing it replaces the installed Nutstore plugin in that Zotero profile.
+2. In standard mode, sign in to Nutstore and configure **My Library** attachment syncing to use the same account.
+3. In **Settings → Nutstore Sync Assistant**, enable **Use simulated responses** in the test card. Select a scenario such as **Upload limit reached**, then click **Refresh Now**. This runs the usual account-check and reminder logic with the selected response and sends no account-usage request.
+4. Refresh the same scenario to confirm the reminder does not repeat. Refresh **Free plan with available traffic**, then switch back to **Upload limit reached** and refresh again. The reminder should appear again.
+
+The simulation settings and reminder history persist across restarts. The simulation has its own reminder history, and only the test package includes the simulation card.
+The card shows the current account’s last simulated reminder. To repeat a reminder, click **Reset Simulated Reminder**, then **Refresh Now**.
 
 ## License
 
